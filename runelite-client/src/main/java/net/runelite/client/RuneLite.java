@@ -447,6 +447,11 @@ public class RuneLite
 			.addInterceptor(chain ->
 			{
 				Request request = chain.request();
+				String host = request.url().host();
+				if (RuneLiteProperties.isAndroid() && !host.equals("runelite.net") && !host.endsWith(".runelite.net"))
+				{
+					return chain.proceed(request);
+				}
 				var ua = request.header("User-Agent");
 				if (ua == null)
 				{

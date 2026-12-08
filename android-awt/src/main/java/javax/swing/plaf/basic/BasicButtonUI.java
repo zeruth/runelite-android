@@ -421,12 +421,13 @@ public class BasicButtonUI extends ButtonUI{
         iconRect.x = iconRect.y = iconRect.width = iconRect.height = 0;
 
         // layout the text and icon
+        String text = b.hostDisplayText();
         return SwingUtilities.layoutCompoundLabel(
-            b, fm, b.getText(), b.getIcon(),
+            b, fm, text, b.getIcon(),
             b.getVerticalAlignment(), b.getHorizontalAlignment(),
             b.getVerticalTextPosition(), b.getHorizontalTextPosition(),
             viewRect, iconRect, textRect,
-            b.getText() == null ? 0 : b.getIconTextGap());
+            text == null ? 0 : b.getIconTextGap());
     }
 
     /**

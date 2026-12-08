@@ -92,6 +92,17 @@ final class HtmlTextRenderer
 		return i + 6 <= s.length() && s.regionMatches(true, i, "<html>", 0, 6);
 	}
 
+	static String plainText(String html)
+	{
+		StringBuilder text = new StringBuilder();
+		for (Line line : parse(html))
+		{
+			if (text.length() > 0) text.append(' ');
+			for (Run run : line.runs) text.append(run.text);
+		}
+		return text.toString();
+	}
+
 	/** Parse + measure. Returns a Layout that can be painted with {@link #paint}. */
 	static Layout measure(String html, FontMetrics fm)
 	{
