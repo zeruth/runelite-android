@@ -170,6 +170,13 @@ public abstract class AbstractButton extends JComponent {
 
     // Unlike 8u the text is never null: the panel host and the painters read it unguarded.
     public String getText() { return text; }
+
+    /** Caption used by the Android button delegate for measurement and drawing. */
+    public final String hostDisplayText() {
+        String caption = getText();
+        return HtmlTextRenderer.isHtml(caption) && !Boolean.TRUE.equals(getClientProperty("html.disable"))
+            ? HtmlTextRenderer.plainText(caption) : caption;
+    }
     public void setText(String text) {
         String old = this.text;
         this.text = text == null ? "" : text;

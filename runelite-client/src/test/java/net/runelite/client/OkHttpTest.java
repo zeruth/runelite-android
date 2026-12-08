@@ -135,4 +135,39 @@ public class OkHttpTest
 		// rest of UA depends on if git is found
 		assertTrue(server.takeRequest().getHeader("User-Agent").startsWith("RuneLite/" + RuneLiteProperties.getVersion()));
 	}
+
+	@Test
+	public void testAndroidPreservesThirdPartyUserAgent() throws IOException, InterruptedException
+	{
+		OkHttpClient client = RuneLite.buildHttpClient(false);
+		String vm = System.getProperty("java.vm.name");
+		try
+		{
+			System.setProperty("java.vm.name", "Dalvik");
+			server.enqueue(new MockResponse().setBody("OK"));
+			Request request = new Request.Builder()
+				.url(server.url("/"))
+				.header("User-Agent", "Plugin/1")
+				.header("Authorization", "test-key")
+				.build();
+			client.newCall(request).execute().close();
+
+			RecordedRequest received = server.takeRequest(1, TimeUnit.SECONDS);
+			Assert.assertNotNull(received);
+			Assert.assertEquals("Plugin/1", received.getHeader("User-Agent"));
+			Assert.assertEquals("test-key", received.getHeader("Authorization"));
+
+			server.enqueue(new MockResponse().setBody("OK"));
+			Request withoutUserAgent = request.newBuilder().removeHeader("User-Agent").build();
+			client.newCall(withoutUserAgent).execute().close();
+			received = server.takeRequest(1, TimeUnit.SECONDS);
+			Assert.assertNotNull(received);
+			assertTrue(received.getHeader("User-Agent").startsWith("okhttp/"));
+			Assert.assertEquals("test-key", received.getHeader("Authorization"));
+		}
+		finally
+		{
+			System.setProperty("java.vm.name", vm);
+		}
+	}
 }

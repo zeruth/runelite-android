@@ -12,6 +12,16 @@ public class TestHtmlLabelLayoutContracts {
     private static void layout(Container c) { c.doLayout();for(Component child:c.getComponents())if(child instanceof Container)layout((Container)child); }
     private static final String HELP="<html>Profiles are separate sets of plugins and settings that you can switch between at any time.";
     public static void main(String[] args) {
+        JToggleButton risk = new JToggleButton("<html><center>High</center></html>");
+        JToggleButton plainRisk = new JToggleButton("High");
+        check(risk.getPreferredSize().equals(plainRisk.getPreferredSize()), "HTML button sizes to its visible caption");
+        check(risk.hostDisplayText().equals("High"), "button paints its visible caption");
+        int[] actions = {0};
+        risk.addActionListener(event -> actions[0]++);
+        risk.doClick();
+        check(risk.isSelected() && actions[0] == 1, "HTML toggle selects and dispatches its action");
+        risk.putClientProperty("html.disable", Boolean.TRUE);
+        check(risk.hostDisplayText().equals(risk.getText()), "HTML-disabled button retains literal text");
         JButton marginButton=new JButton("New Profile");
         check(marginButton.getInsets().equals(marginButton.getBorder().getBorderInsets(marginButton)),"button border supplies insets once");
         marginButton.setMargin(new Insets(2,14,2,14));int initialWidth=marginButton.getPreferredSize().width;
