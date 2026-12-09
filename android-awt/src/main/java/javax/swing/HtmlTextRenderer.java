@@ -92,6 +92,17 @@ final class HtmlTextRenderer
 		return i + 6 <= s.length() && s.regionMatches(true, i, "<html>", 0, 6);
 	}
 
+	static String plainText(String html)
+	{
+		StringBuilder text = new StringBuilder();
+		for (Line line : parse(html))
+		{
+			if (text.length() > 0) text.append(' ');
+			for (Run run : line.runs) text.append(run.text);
+		}
+		return text.toString();
+	}
+
 	/** Parse + measure. Returns a Layout that can be painted with {@link #paint}. */
 	static Layout measure(String html, FontMetrics fm)
 	{
@@ -106,6 +117,23 @@ final class HtmlTextRenderer
 		int height = lines.size() * fm.getHeight();
 		return new Layout(lines, width, height);
 	}
+
+    /** Minimum wrap width: formatting boundaries do not split an unbreakable word. */
+    static int minimumWidth(String html, FontMetrics fm) {
+        int width = 0;
+        for (Line line : parse(html)) {
+            StringBuilder text = new StringBuilder();
+            for (Run run : line.runs) text.append(run.text);
+            int start = 0;
+            for (int end = 0; end <= text.length(); end++) {
+                if (end == text.length() || Character.isWhitespace(text.charAt(end))) {
+                    width = Math.max(width, fm.stringWidth(text.substring(start, end)));
+                    start = end + 1;
+                }
+            }
+        }
+        return width;
+    }
 
 	/** Wrap HTML runs at the available label width, retaining their colors. */
 	static Layout measure(String html, FontMetrics fm, int maxWidth)

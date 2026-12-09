@@ -72,7 +72,7 @@ configurations.configureEach {
 // runelite-client from repo.runelite.net and desugars + dexes it on the device.
 val versionMajor = 1
 val versionMinor = 0
-val versionPatch = 65
+val versionPatch = 71
 val releaseTag = "$versionMajor.$versionMinor.${versionPatch}_${project.version}"
 val releaseVersionCode = (versionMajor * 1_000_000) + (versionMinor * 1_000) + versionPatch
 
@@ -246,6 +246,7 @@ if (androidSdkAvailable) {
         // ASM for ClientPreparer's transforms over the downloaded injected client.
         "implementation"("org.ow2.asm:asm:9.8")
         "implementation"("org.ow2.asm:asm-commons:9.8")
+        "implementation"("org.ow2.asm:asm-tree:9.8")
         // Fallback for ClientPreparer's BaseDexClassLoader.addDexPath call (hidden API).
         "implementation"("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
 

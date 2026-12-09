@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Supplier;
@@ -181,7 +182,7 @@ public class RuneLiteModule extends AbstractModule
 	@Singleton
 	OkHttpClient provideHttpClient(Client client)
 	{
-		return bootupHttpClient.newBuilder()
+		OkHttpClient.Builder builder = bootupHttpClient.newBuilder()
 			.addInterceptor(chain ->
 			{
 				if (client.isClientThread())
@@ -204,8 +205,24 @@ public class RuneLiteModule extends AbstractModule
 					}
 				}
 				return chain.proceed(chain.request());
-			})
-			.build();
+			});
+		if (RuneLiteProperties.isAndroid())
+		{
+			// Run before plugin-added interceptors so OkHttp can deliver a failed
+			// future through the request's normal IOException path.
+			builder.interceptors().add(0, chain ->
+			{
+				try
+				{
+					return chain.proceed(chain.request());
+				}
+				catch (CompletionException e)
+				{
+					throw new IOException("An asynchronous HTTP operation failed", e.getCause() == null ? e : e.getCause());
+				}
+			});
+		}
+		return builder.build();
 	}
 
 	@Provides
