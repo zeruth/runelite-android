@@ -371,7 +371,17 @@ public class ClientUI
 			clientPanel = new ClientPanel(this.client);
 			content.add(clientPanel);
 
+			// Always parent the sidebar to `content` — the custom Layout looks at
+			// content.getComponent(1) explicitly and skipping the add() would break
+			// the client/sidebar width arithmetic. Visibility is the real switch:
+			// when HEADLESS_CHROME is set we hide the tab pane immediately so the
+			// layout's `sidebar.isVisible() ? prefWidth : 0` clamps the sidebar to
+			// zero pixels and the client gets the full content width.
 			content.add(sidebar.get());
+			if (HEADLESS_CHROME)
+			{
+				sidebar.get().setVisible(false);
+			}
 
 			frame.setContentPane(content);
 
