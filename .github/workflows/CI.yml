@@ -36,9 +36,7 @@ jobs:
         with:
           gradle-version: wrapper
 
-      # The runner image's preinstalled NDK doesn't match android-awt's pinned ndkVersion,
-      # and rust-android-gradle checks for it at configure time (before AGP could
-      # auto-download), failing with "NDK is not installed". Install the pinned one.
+      # Let AGP install the NDK selected by the build configuration.
       - name: Install Android NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
@@ -165,13 +163,11 @@ jobs:
           # The build job writes the shared gradle cache; two writers would evict each other.
           cache-read-only: true
 
-      # rust-android-gradle checks for android-awt's pinned NDK at configure time.
+      # Use the same Gradle NDK setup as the APK build.
       - name: Install Android NDK
         run: |
-          NDK_VERSION=$(sed -n 's/^\s*ndkVersion\s*=\s*"\(.*\)"/\1/p' android-awt/build.gradle.kts)
-          test -n "$NDK_VERSION"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          ./gradlew :android-awt:tasks
 
       - name: Scan Plugin Hub
         run: ./ci/hub-compat.sh

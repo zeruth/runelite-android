@@ -210,6 +210,11 @@ public class KeyEvent extends InputEvent {
     private char keyChar;
     private int keyLocation;
 
+    @Deprecated
+    public void setModifiers(int modifiers) {
+        this.modifiers = modifiers;
+    }
+
     public KeyEvent(Component source, int id, long when, int modifiers, int keyCode, char keyChar) {
         this(source, id, when, modifiers, keyCode, keyChar, KEY_LOCATION_UNKNOWN);
     }

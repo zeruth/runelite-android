@@ -49,6 +49,13 @@ public class FlowLayout implements LayoutManager, Serializable {
     private int align;
     private int hgap;
     private int vgap;
+    private boolean alignOnBaseline;
+
+    public void setAlignOnBaseline(boolean alignOnBaseline) {
+        this.alignOnBaseline = alignOnBaseline;
+    }
+
+    public boolean getAlignOnBaseline() { return alignOnBaseline; }
 
     public FlowLayout() { this(CENTER, 5, 5); }
     public FlowLayout(int align) { this(align, 5, 5); }
@@ -71,6 +78,7 @@ public class FlowLayout implements LayoutManager, Serializable {
         Insets ins = target.getInsets();
         int n = target.getComponentCount();
         int w = 0, h = 0;
+        int ascent = 0, descent = 0;
         boolean firstVisible = true;
         for (int i = 0; i < n; i++) {
             Component c = target.getComponent(i);
@@ -79,9 +87,16 @@ public class FlowLayout implements LayoutManager, Serializable {
             // The gap goes between visible components only, as in the JDK.
             w += d.width + (firstVisible ? 0 : hgap);
             firstVisible = false;
-            if (d.height > h) h = d.height;
+            h = Math.max(h, d.height);
+            if (alignOnBaseline) {
+                int baseline = c.getBaseline(d.width, d.height);
+                if (baseline >= 0) {
+                    ascent = Math.max(ascent, baseline);
+                    descent = Math.max(descent, d.height - baseline);
+                }
+            }
         }
-        return new Dimension(ins.left + ins.right + w + 2 * hgap, ins.top + ins.bottom + h + 2 * vgap);
+        return new Dimension(ins.left + ins.right + w + 2 * hgap, ins.top + ins.bottom + Math.max(h, ascent + descent) + 2 * vgap);
     }
 
     @Override
@@ -145,10 +160,30 @@ public class FlowLayout implements LayoutManager, Serializable {
                 x += width;
                 break;
         }
+        int ascent = 0, descent = 0, nonBaselineHeight = 0;
+        if (alignOnBaseline) {
+            for (int i = rowStart; i < rowEnd; i++) {
+                Component child = target.getComponent(i);
+                if (!child.isVisible()) continue;
+                int baseline = child.getBaseline(child.getWidth(), child.getHeight());
+                if (baseline >= 0) {
+                    ascent = Math.max(ascent, baseline);
+                    descent = Math.max(descent, child.getHeight() - baseline);
+                } else {
+                    nonBaselineHeight = Math.max(nonBaselineHeight, child.getHeight());
+                }
+            }
+            height = Math.max(nonBaselineHeight, ascent + descent);
+        }
+        int rowBaseline = y + (height - ascent - descent) / 2 + ascent;
         for (int i = rowStart; i < rowEnd; i++) {
             Component m = target.getComponent(i);
             if (m.isVisible()) {
                 int cy = y + (height - m.getHeight()) / 2;
+                if (alignOnBaseline) {
+                    int baseline = m.getBaseline(m.getWidth(), m.getHeight());
+                    if (baseline >= 0) cy = rowBaseline - baseline;
+                }
                 if (ltr) {
                     m.setLocation(x, cy);
                 } else {

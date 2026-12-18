@@ -89,6 +89,12 @@ public abstract class Graphics {
     public abstract FontMetrics getFontMetrics(Font f);
 
     public abstract Rectangle getClipBounds();
+
+    public Rectangle getClipBounds(Rectangle destination) {
+        Rectangle clip = getClipBounds();
+        if (clip != null) destination.setBounds(clip);
+        return destination;
+    }
     public abstract void clipRect(int x, int y, int width, int height);
     public abstract void setClip(int x, int y, int width, int height);
     public abstract Shape getClip();
