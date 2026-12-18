@@ -497,7 +497,7 @@ if (androidSdkAvailable) {
         // With core-library desugaring on, outputs/mapping/release/mapping.txt is written by
         // the L8 step (R8's mapping plus the desugared library's), not by minifyReleaseWithR8.
         dependsOn("minifyReleaseWithR8", "l8DexDesugarLibRelease",
-            ":android-awt:compileReleaseJavaWithJavac", ":android-awt:shadowKeepRulesCheck")
+            ":android-awt:compileReleaseJavaWithJavac", ":android-awt:shadowKeepRulesCheck", "mergeReleaseComposeMapping")
         val mapping = layout.buildDirectory.file("outputs/mapping/release/mapping.txt")
         inputs.file(mapping)
         inputs.dir(hostApi)
@@ -634,8 +634,8 @@ if (androidSdkAvailable) {
         // Lombok — 117HD's java sources use @Slf4j / @Getter / @AllArgsConstructor.
         // Wired here because KMP source-set closures don't expose `annotationProcessor`;
         // AGP creates the config for the android variant.
-        add("compileOnly", "org.projectlombok:lombok:1.18.30")
-        add("annotationProcessor", "org.projectlombok:lombok:1.18.30")
+        add("compileOnly", "org.projectlombok:lombok:1.18.40")
+        add("annotationProcessor", "org.projectlombok:lombok:1.18.40")
     }
 }
 
