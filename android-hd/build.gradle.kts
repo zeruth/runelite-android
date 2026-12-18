@@ -2,9 +2,8 @@ plugins { `java-library` }
 
 dependencies {
     compileOnly(project(":client"))
-    compileOnly("org.projectlombok:lombok:1.18.30")
-    annotationProcessor("org.projectlombok:lombok:1.18.30")
-    testImplementation(project(":client"))
+    compileOnly("org.projectlombok:lombok:1.18.40")
+    annotationProcessor("org.projectlombok:lombok:1.18.40")
 }
 
 sourceSets {

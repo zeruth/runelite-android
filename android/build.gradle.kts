@@ -72,7 +72,7 @@ configurations.configureEach {
 // runelite-client from repo.runelite.net and desugars + dexes it on the device.
 val versionMajor = 1
 val versionMinor = 0
-val versionPatch = 72
+val versionPatch = 73
 val releaseTag = "$versionMajor.$versionMinor.${versionPatch}_${project.version}"
 val releaseVersionCode = (versionMajor * 1_000_000) + (versionMinor * 1_000) + versionPatch
 
@@ -497,7 +497,7 @@ if (androidSdkAvailable) {
         // With core-library desugaring on, outputs/mapping/release/mapping.txt is written by
         // the L8 step (R8's mapping plus the desugared library's), not by minifyReleaseWithR8.
         dependsOn("minifyReleaseWithR8", "l8DexDesugarLibRelease",
-            ":android-awt:compileReleaseJavaWithJavac", ":android-awt:shadowKeepRulesCheck")
+            ":android-awt:compileReleaseJavaWithJavac", ":android-awt:shadowKeepRulesCheck", "mergeReleaseComposeMapping")
         val mapping = layout.buildDirectory.file("outputs/mapping/release/mapping.txt")
         inputs.file(mapping)
         inputs.dir(hostApi)
@@ -634,8 +634,8 @@ if (androidSdkAvailable) {
         // Lombok — 117HD's java sources use @Slf4j / @Getter / @AllArgsConstructor.
         // Wired here because KMP source-set closures don't expose `annotationProcessor`;
         // AGP creates the config for the android variant.
-        add("compileOnly", "org.projectlombok:lombok:1.18.30")
-        add("annotationProcessor", "org.projectlombok:lombok:1.18.30")
+        add("compileOnly", "org.projectlombok:lombok:1.18.40")
+        add("annotationProcessor", "org.projectlombok:lombok:1.18.40")
     }
 }
 
@@ -657,7 +657,7 @@ if (androidSdkAvailable) {
             ?: rootProject.file("local.properties").let { f ->
                 Properties().apply { f.inputStream().use { load(it) } }.getProperty("sdk.dir")
             })
-        val ndkDir = file("$sdkDir/ndk/27.1.12297006")
+        val ndkDir = file("$sdkDir/ndk/$ndkV")
         outputs.dir(shadercOut)
         doLast {
             val missing = shadercAbis.filter { abi ->
@@ -683,11 +683,11 @@ if (androidSdkAvailable) {
     }
     tasks.matching { it.name.startsWith("configureCMake") }.configureEach { dependsOn(buildShaderc) }
 }
-
+var ndkV: String = ""
 if (androidSdkAvailable) {
     // AGP 9's public DSL type; BaseAppModuleExtension was the pre-newDsl internal one.
     extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
-        ndkVersion = "27.1.12297006"
+        ndkV = ndkVersion
         externalNativeBuild { cmake { path = file("src/androidMain/cpp/CMakeLists.txt"); version = "3.22.1" } }
         namespace = "net.runelite.mp"
         compileSdk = 37
@@ -713,15 +713,6 @@ if (androidSdkAvailable) {
             // both run. Release with a real keystore overwrites this with the cert SHA
             // computed below — no hardcoded hash to drift on key rotation.
             buildConfigField("String", "EXPECTED_SIGNING_SHA256", "\"\"")
-
-            ndk {
-                abiFilters += listOf(
-                    "arm64-v8a",
-                    "armeabi-v7a",
-                    "x86_64",
-                    "x86"
-                )
-            }
         }
 
         buildFeatures {

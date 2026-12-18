@@ -117,10 +117,6 @@ internal fun NavIconStrip(
                 }
                 else
                 {
-                    // No AWT panel to open for the Compose-native Plugins screen, but if
-                    // a native panel WAS open we still want to close it on the AWT side
-                    // so it stops bleeding through into the bitmap.
-                    net.runelite.mp.ui.bridge.NavBarBridge.closePanels()
                     onSelect(NAV_KEY_PLUGINS)
                 }
             }
@@ -139,7 +135,6 @@ internal fun NavIconStrip(
                     link.configuring = !link.configuring
                     if (link.configuring && selected != NAV_KEY_PLUGINS)
                     {
-                        net.runelite.mp.ui.bridge.NavBarBridge.closePanels()
                         onSelect(NAV_KEY_PLUGINS)
                     }
                 }
@@ -162,7 +157,6 @@ internal fun NavIconStrip(
                         if (isActive)
                         {
                             // Re-tapping closes the selected panel.
-                            net.runelite.mp.ui.bridge.NavBarBridge.closePanels()
                             onSelect(null)
                         }
                         else
@@ -170,13 +164,11 @@ internal fun NavIconStrip(
                             if (entry.hasPanel)
                             {
                                 // The shared host owns rendering and activation of the original panel.
-                                net.runelite.mp.ui.bridge.NavBarBridge.closePanels()
                                 onSelect(entry.key)
                             }
                             else
                             {
                                 entry.onClick()
-                                if (entry.hasPanel) onSelect(entry.key)
                             }
                         }
                     }

@@ -38,24 +38,12 @@ android {
         // app's R8 step. The gamepack calls these by name; renaming them at link time
         // breaks Class.forName / reflection lookups inside the obfuscated client jar.
         consumerProguardFiles("consumer-rules.pro")
-
-        ndk {
-            abiFilters += listOf(
-                "arm64-v8a",
-                "armeabi-v7a",
-                "x86_64",
-                "x86"
-            )
-        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-
-
-    ndkVersion = "28.2.13676358"
 
     lint {
         // Surface anything in the injected jar that references desktop-only classes we
@@ -151,6 +139,9 @@ tasks.matching { it.name.matches(Regex("merge.*JniLibFolders")) }.configureEach 
         val libs = mergedOutput.asFileTree
             .matching { include("**/librunelite_awt_native.so") }
             .files
+        val size = mergedOutput.asFileTree
+            .matching { include("**/librunelite_awt_native.so") }
+            .files.size
         require(libs.isNotEmpty()) {
             "No librunelite_awt_native.so in the merged JNI libs — cargoBuild produced nothing."
         }
@@ -164,8 +155,9 @@ tasks.matching { it.name.matches(Regex("merge.*JniLibFolders")) }.configureEach 
                     "check that cargoBuild ran and that its output is a jniLibs source dir."
             }
         }
+
         logger.lifecycle(
-            "verified ${declared.size} AwtNative JNI symbol(s) across ${libs.size} ABI(s)"
+            "verified ${declared.size} AwtNative JNI symbol(s) across $size ABI(s)"
         )
     }
 }
