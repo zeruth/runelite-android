@@ -24,6 +24,8 @@
  */
 package net.runelite.client.ui;
 
+import java.util.ArrayList;
+import java.util.List;
 import javax.inject.Inject;
 import javax.inject.Provider;
 import javax.inject.Singleton;
@@ -50,6 +52,10 @@ public class ClientToolbar
 
 	public void addNavigation(NavigationButton button)
 	{
+		if (button == null)
+		{
+			return;
+		}
 		SwingUtilities.invokeLater(() ->
 		{
 			if (button.getPanel() != null)
@@ -65,6 +71,10 @@ public class ClientToolbar
 
 	public void removeNavigation(final NavigationButton button)
 	{
+		if (button == null)
+		{
+			return;
+		}
 		SwingUtilities.invokeLater(() ->
 		{
 			if (button.getPanel() != null)
@@ -82,5 +92,14 @@ public class ClientToolbar
 	{
 		assert SwingUtilities.isEventDispatchThread() : "must be on EDT";
 		sidebar.get().openPanel(button);
+	}
+
+	/** Snapshot of registered plugin buttons for the Android toolbar. */
+	public List<NavigationButton> getNavigationButtons()
+	{
+		assert SwingUtilities.isEventDispatchThread() : "must be on EDT";
+		List<NavigationButton> buttons = new ArrayList<>(sidebar.get().getNavigationButtons());
+		buttons.addAll(clientToolbar.get().getNavigationButtons());
+		return buttons;
 	}
 }

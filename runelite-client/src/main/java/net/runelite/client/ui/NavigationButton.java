@@ -75,7 +75,7 @@ public class NavigationButton
 	 */
 	private final Map<String, Runnable> popup;
 
-	String getId()
+	public String getId()
 	{
 		if (id != null)
 		{

@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color as AndColor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import net.runelite.client.ui.ClientToolbar
 import net.runelite.client.ui.NavigationButton
 
 /**
@@ -12,7 +13,7 @@ import net.runelite.client.ui.NavigationButton
  * {@link net.runelite.client.ui.ClientToolbar#addNavigation}. Each entry yields a
  * compose-friendly row containing the icon (converted from {@link java.awt.image.BufferedImage}
  * to an Android {@link Bitmap}), the tooltip, and a click handler that either runs
- * the button's onClick callback or opens its panel via reflection into ClientUI.
+ * the button's onClick callback. Compose mounts plugin panels itself.
  *
  * Sorted by {@link NavigationButton#priority} — the same order ClientUI uses for the
  * native sidebar — so icons land in their familiar positions.
@@ -38,23 +39,20 @@ internal object NavBarBridge
     {
         return try {
             onEdt {
-                val ui = RuneLiteAccess.instance(Class.forName("net.runelite.client.ui.ClientUI"))
-                ui?.let {
-                    if (key == PROFILES_PANEL_KEY) {
-                        // Own the Swing tree; the hidden desktop tab must not relayout it.
-                        profilesPanel ?: run {
-                            val manager = RuneLiteAccess.instance(net.runelite.client.config.ConfigManager::class.java)
-                            if (manager?.profile == null) return@run null
-                            val panel = RuneLiteAccess.instance(Class.forName(
-                                "net.runelite.client.plugins.config.ProfilePanel")) as? net.runelite.client.ui.PluginPanel
-                            panel?.let { created ->
-                                RuneLiteAccess.instance(net.runelite.client.eventbus.EventBus::class.java)?.register(created)
-                                profilesPanel = created
-                            }
-                            panel
+                if (key == PROFILES_PANEL_KEY) {
+                    // Own the Swing tree; the hidden desktop tab must not relayout it.
+                    profilesPanel ?: run {
+                        val manager = RuneLiteAccess.instance(net.runelite.client.config.ConfigManager::class.java)
+                        if (manager?.profile == null) return@run null
+                        val panel = RuneLiteAccess.instance(Class.forName(
+                            "net.runelite.client.plugins.config.ProfilePanel")) as? net.runelite.client.ui.PluginPanel
+                        panel?.let { created ->
+                            RuneLiteAccess.instance(net.runelite.client.eventbus.EventBus::class.java)?.register(created)
+                            profilesPanel = created
                         }
-                    } else buttons(it).firstOrNull { button -> identityKey(button) == key }?.panel
-                }
+                        panel
+                    }
+                } else buttons().firstOrNull { button -> identityKey(button) == key }?.panel
             }
         } catch (_: Throwable) { null }
     }
@@ -68,31 +66,14 @@ internal object NavBarBridge
         return result
     }
 
-    private fun buttons(ui: Any): List<NavigationButton> {
-        val field = ui.javaClass.getDeclaredField("sidebarEntries").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val panels = (field.get(ui) as? Collection<NavigationButton>)?.toList().orEmpty()
-        // RuneLite stores action-only buttons (including Account login/logout) separately.
-        // ClientUI builds the toolbar during init, after the Compose strip starts polling.
-        val toolbar = ui.javaClass.getDeclaredField("toolbarPanel").apply { isAccessible = true }.get(ui)
-            ?: return panels
-        val entries = toolbar.javaClass.getDeclaredField("entries").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val actions = (entries.get(toolbar) as? Map<NavigationButton, *>)?.keys.orEmpty()
-        return (panels + actions).distinct()
-    }
-    /** Currently-selected button's key, or null if the user hasn't picked one yet
-     *  (we surface the Compose plugin list as the default). Lives outside Compose
-     *  so it survives composition tear-down. */
-    @Volatile var selectedKey: String? = null
+    private fun buttons(): List<NavigationButton> =
+        RuneLiteAccess.instance(ClientToolbar::class.java)?.navigationButtons.orEmpty()
 
     fun list(): List<NavEntry>
     {
-        val ui = try { RuneLiteAccess.instance(Class.forName("net.runelite.client.ui.ClientUI")) }
-        catch (t: Throwable) { return emptyList() } ?: return emptyList()
         val entries = try
         {
-            onEdt { buttons(ui) } ?: return emptyList()
+            onEdt { buttons() } ?: return emptyList()
         }
         catch (t: Throwable) { return emptyList() }
 
@@ -112,59 +93,26 @@ internal object NavBarBridge
                 tooltip = tt,
                 icon = bitmap?.asImageBitmap(),
                 hasPanel = hasPanel,
-                onClick = { invoke(ui, btn) },
+                onClick = { invoke(key) },
             )
         }
         return out
     }
 
-    /** Mirror the user re-tapping the active icon to the AWT side too: collapse the
-     *  native sidebar so its JTabbedPane stops painting the previously-active panel
-     *  in the bitmap. Reflects into the private {@code toggleSidebar(boolean, boolean)}. */
-    fun closePanels()
+    private fun invoke(key: String)
     {
-        val ui = try { RuneLiteAccess.instance(Class.forName("net.runelite.client.ui.ClientUI")) }
-        catch (t: Throwable) { return } ?: return
-        try
-        {
-            val m = ui.javaClass.getDeclaredMethod(
-                "toggleSidebar",
-                Boolean::class.javaPrimitiveType,
-                Boolean::class.javaPrimitiveType,
-            )
-            m.isAccessible = true
-            javax.swing.SwingUtilities.invokeLater { m.invoke(ui, false, true) }
-        }
-        catch (t: Throwable) { /* swallow */ }
-        selectedKey = null
-    }
-
-    /** Click handler: when the button has a panel, call `ClientUI.openPanel(btn, true)`
-     *  via reflection (the method is private). When the button is action-only (no
-     *  panel), invoke its onClick Runnable. Either path keeps native RL state in sync. */
-    private fun invoke(ui: Any, btn: NavigationButton)
-    {
-        val key = identityKey(btn)
         javax.swing.SwingUtilities.invokeLater {
             try {
                 // A Compose row can outlive the NavigationButton that supplied it.
-                val current = buttons(ui).firstOrNull { identityKey(it) == key } ?: return@invokeLater
-                if (current.panel != null) {
-                    selectedKey = key
-                    val method = ui.javaClass.getDeclaredMethod("openPanel", NavigationButton::class.java, Boolean::class.javaPrimitiveType)
-                    method.isAccessible = true
-                    navInitiated = true
-                    try { method.invoke(ui, current, true) } finally { navInitiated = false }
-                } else current.onClick?.run()
-            } catch (_: Throwable) { /* the host falls back to its unavailable-panel message */ }
+                buttons().firstOrNull { identityKey(it) == key && it.panel == null }?.onClick?.run()
+            } catch (t: Throwable) {
+                android.util.Log.w("NavBarBridge", "Toolbar action failed", t)
+            }
         }
     }
 
-    /** True while [invoke] is inside ClientUI.openPanel; Compose already selected that key. */
-    private var navInitiated = false // EDT only
-
     /**
-     * Mirror plugin-initiated ClientUI.openPanel calls (Hiscore "Lookup", loot tracker
+     * Mirror plugin-initiated ClientToolbar.openPanel calls (Hiscore "Lookup", loot tracker
      * auto-show, ...) into the Compose sidebar. With HEADLESS_CHROME the Swing sidebar is
      * invisible, so without this those calls would silently no-op. Called once at boot.
      */
@@ -172,7 +120,6 @@ internal object NavBarBridge
     {
         net.runelite.client.ui.ClientUI.externalPanelOpenListener =
             java.util.function.Consumer { btn ->
-                if (navInitiated) return@Consumer
                 val tt = btn.tooltip
                 val key = if (tt == "Configuration") net.runelite.mp.ui.NAV_KEY_PLUGINS else identityKey(btn)
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -182,7 +129,7 @@ internal object NavBarBridge
     }
 
     private fun identityKey(btn: NavigationButton): String =
-        btn.tooltip ?: "${btn.javaClass.name}@${System.identityHashCode(btn)}"
+        if (btn.panel != null) "panel:${btn.id}" else "action:${btn.priority}:${btn.tooltip}"
 
     /** BufferedImage → Android Bitmap. Walks the AWT image as an int[] of ARGB pixels
      *  and copies straight into an ARGB_8888 bitmap. ~32 × 32 icons so the copy is

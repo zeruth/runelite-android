@@ -136,28 +136,14 @@ public class ClientUI
 	private TrayIcon trayIcon;
 
 	/**
-	 * When {@code -Drunelite.headlessChrome=true} is set, the AWT sidebar (JTabbedPane)
-	 * and toolbar (ClientToolbarPanel) get constructed exactly as they always do — so
-	 * NavigationButton add/remove, plugin panels, etc. keep working transparently — but
-	 * they're never inserted into the visible component tree and ---
-     * becomes a no-op. The runelite-mp Android build sets this property in
-	 * {@code RuneLiteLauncher} before invoking {@link net.runelite.client.RuneLite#main}
-	 * because the Compose chrome is the sole UI on mobile and two stacked sidebars in
-	 * the bitmap blit would just look like a bug. Reflection-based hiding via
-	 * {@code ChromeSuppressor} used to do this from the outside; this property does it
-	 * at the source so no race exists between init and our suppression.
+	 * The Android launcher sets this before RuneLite starts. Swing retains the registered
+	 * plugin panels, while Compose owns toolbar visibility and panel activation.
 	 */
-	private static final boolean HEADLESS_CHROME = Boolean.getBoolean("runelite.headlessChrome");
+	static final boolean HEADLESS_CHROME = Boolean.getBoolean("runelite.headlessChrome");
 
 	/**
-	 * When set, every call to --- also fires
-	 * this listener. The runelite-mp Compose chrome registers one here at boot so
-	 * programmatic panel-opens (Hiscore "Lookup" from the player right-click menu,
-	 * loot tracker's auto-open on drop, etc.) can switch the Compose sidebar to the
-	 * matching tooltip instead of dead-ending at a hidden Swing tab.
-	 *
-	 * Volatile because the listener is set from the Compose-host thread but openPanel
-	 * fires from anywhere (Swing EDT, ClientThread).
+	 * Android registers this listener to route plugin-driven panel opens from the
+	 * Swing event dispatch thread to the Compose sidebar.
 	 */
 	public static volatile java.util.function.Consumer<NavigationButton> externalPanelOpenListener;
 
@@ -403,7 +389,7 @@ public class ClientUI
 			mouseManager.registerMouseListener(mouseListener);
 
 			// Decorate window with custom chrome and titlebar if needed
-			withTitleBar = config.enableCustomChrome();
+			withTitleBar = !HEADLESS_CHROME && config.enableCustomChrome();
 			toolbarPanel.get().setInSidebar(!withTitleBar);
 
 			if (withTitleBar)

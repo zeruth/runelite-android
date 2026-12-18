@@ -55,6 +55,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -603,11 +604,42 @@ class Sidebar extends JComponent
 			}
 		}
 
+		if (ClientUI.HEADLESS_CHROME)
+		{
+			var listener = ClientUI.externalPanelOpenListener;
+			if (listener != null && tb != null)
+			{
+				try
+				{
+					listener.accept(tb.navBtn);
+				}
+				catch (RuntimeException ex)
+				{
+					log.warn("External panel open failed", ex);
+				}
+			}
+			return;
+		}
+
 		openPanel(tb, true, true);
+	}
+
+	List<NavigationButton> getNavigationButtons()
+	{
+		return registeredButtons.values().stream()
+			.map(tab -> tab.navBtn)
+			.sorted(Comparator.comparing(NavigationButton::getPriority)
+				.thenComparing(NavigationButton::getTooltip))
+			.collect(Collectors.toList());
 	}
 
 	private void openPanel(TabButton tabBtn, boolean showSidebar, boolean pushHistory)
 	{
+		if (ClientUI.HEADLESS_CHROME)
+		{
+			return;
+		}
+
 		TabButton prevTab = isVisible() ? selectedTab : null;
 		TabButton newTab = showSidebar ? tabBtn : null;
 
