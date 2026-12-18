@@ -67,6 +67,13 @@ public class JTextPane extends JEditorPane {
         inputAttributes.addAttributes(attrs);
         revalidate(); repaint();
     }
+    public void setParagraphAttributes(AttributeSet attrs, boolean replace) {
+        int start = getSelectionStart();
+        getStyledDocument().setParagraphAttributes(start, getSelectionEnd() - start, attrs, replace);
+        revalidate();
+        repaint();
+    }
+
     @Override public void replaceSelection(String value) {
         if (!isEditable()) return;
         replaceStyledSelection(value, new SimpleAttributeSet(inputAttributes));

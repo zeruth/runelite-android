@@ -321,9 +321,25 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
     }
 
     public Color getForeground()  { return foreground; }
-    public void setForeground(Color c) { Color old = foreground; foreground = c; firePropertyChange("foreground", old, c); }
+    private boolean foregroundSet;
+    private boolean backgroundSet;
+
+    public boolean isForegroundSet() { return foregroundSet; }
+    public boolean isBackgroundSet() { return backgroundSet; }
+
+    public void setForeground(Color c) {
+        Color old = foreground;
+        foreground = c;
+        foregroundSet = c != null;
+        firePropertyChange("foreground", old, c);
+    }
     public Color getBackground()  { return background; }
-    public void setBackground(Color c) { Color old = background; background = c; firePropertyChange("background", old, c); }
+    public void setBackground(Color c) {
+        Color old = background;
+        background = c;
+        backgroundSet = c != null;
+        firePropertyChange("background", old, c);
+    }
 
     public Font getFont()         { return font; }
     public void setFont(Font f)   { if (f != null && !f.equals(font)) { Font old = font; font = f; invalidate(); firePropertyChange("font", old, f); } }

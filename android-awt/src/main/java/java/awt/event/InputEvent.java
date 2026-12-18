@@ -54,7 +54,14 @@ public abstract class InputEvent extends ComponentEvent {
     public static final int ALT_GRAPH_DOWN_MASK = 1 << 13;
 
     private final long when;
-    private final int modifiers;
+    int modifiers;
+
+    public static int getMaskForButton(int button) {
+        if (button < 1 || button > 20) {
+            throw new IllegalArgumentException("button must be between 1 and 20");
+        }
+        return 1 << (button + (button <= 3 ? 9 : 10));
+    }
 
     InputEvent(Component source, int id, long when, int modifiers) {
         super(source, id);

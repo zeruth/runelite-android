@@ -36,7 +36,10 @@ public class HTML {
         public static final Tag BODY = new Tag("body");
         public static final Tag BR = new Tag("br");
         public static final Tag DIV = new Tag("div");
+        public static final Tag H5 = new Tag("h5");
+        public static final Tag LI = new Tag("li");
         public static final Tag P = new Tag("p");
+        public static final Tag SPAN = new Tag("span");
 
         private final String name;
         public Tag() { this("unknown"); }

@@ -161,6 +161,10 @@ public class GL33C extends GlesBindings {
         return glMapBufferRange(t,0,glGetBufferParameteri64(t,GL_BUFFER_SIZE),flags);
     }
     public static void glFlushMappedBufferRange(int t,long o,long n) { if(n>0) GLES32.glFlushMappedBufferRange(t,Math.toIntExact(o),Math.toIntExact(n)); }
+    public static void glDepthRange(double near, double far) {
+        GLES32.glDepthRangef((float) near, (float) far);
+    }
+
     public static void glClearDepth(double d) { GLES32.glClearDepthf((float)d); }
     public static void glCullFace(int mode) { GLES32.glCullFace(mode); }
     public static void glPolygonOffset(float factor,float units) { GLES32.glPolygonOffset(factor,units); }
