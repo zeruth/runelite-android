@@ -351,7 +351,15 @@ class Sidebar extends JComponent
 
 		var tci = findOrder(navBtn);
 		tci.real = tb;
-		this.add(tb.panel);
+		// When Android's Compose host owns the sidebar (HEADLESS_CHROME), keep
+		// plugin panels detached from this hidden Swing container. Parenting them
+		// here caused SidebarLayoutManager to hide/collapse them whenever the
+		// frame laid out, and made RepaintManager.paintRoot() return null because
+		// Sidebar itself is invisible — breaking repaints, revalidations, and hits.
+		if (!ClientUI.HEADLESS_CHROME)
+		{
+			this.add(tb.panel);
+		}
 		reassignButtons();
 	}
 
@@ -384,7 +392,10 @@ class Sidebar extends JComponent
 
 		boolean closingOpenTab = selectedTab == tb;
 		selectedTabHistory.removeIf(it -> it.tabBtn == tb);
-		this.remove(navBtn.getPanel().getWrappedPanel());
+		if (!ClientUI.HEADLESS_CHROME)
+		{
+			this.remove(navBtn.getPanel().getWrappedPanel());
+		}
 		if (closingOpenTab)
 		{
 			HistoryEntry entry = selectedTabHistory.isEmpty()

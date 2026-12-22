@@ -113,6 +113,8 @@ public class RuneLite
 	public static final Path PLUGIN_DATA = new File(RuneLite.RUNELITE_DIR, "plugin-data").toPath();
 
 	private static final int MAX_OKHTTP_CACHE_SIZE = 20 * 1024 * 1024; // 20mb
+	private static final String DESKTOP_USER_AGENT = "RuneLite/"
+		+ RuneLiteProperties.getVersion() + "-" + RuneLiteProperties.getCommit() + (RuneLiteProperties.isDirty() ? "+" : "");
 	public static String USER_AGENT = (RuneLiteProperties.isAndroid() ? "RuneLite-Android/" : "RuneLite/")
 		+ RuneLiteProperties.getVersion() + "-" + RuneLiteProperties.getCommit() + (RuneLiteProperties.isDirty() ? "+" : "");
 
@@ -448,12 +450,19 @@ public class RuneLite
 			{
 				Request request = chain.request();
 				String host = request.url().host();
+				var ua = request.header("User-Agent");
 				if (RuneLiteProperties.isAndroid() && !host.equals("runelite.net") && !host.endsWith(".runelite.net"))
 				{
-					return chain.proceed(request);
+					// Preserve explicit plugin User-Agents on third-party hosts, but supply
+					// the standard desktop RuneLite User-Agent when none is set (e.g. Star
+					// Miners) instead of falling through to OkHttp's default "okhttp/..." UA.
+					if (ua != null)
+					{
+						return chain.proceed(request);
+					}
+					ua = DESKTOP_USER_AGENT;
 				}
-				var ua = request.header("User-Agent");
-				if (ua == null)
+				else if (ua == null)
 				{
 					ua = USER_AGENT;
 				}

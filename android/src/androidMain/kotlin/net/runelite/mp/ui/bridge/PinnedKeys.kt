@@ -32,6 +32,7 @@ object PinnedKeys {
             if (config.pinLeft()) add("←")
             if (config.pinRight()) add("→")
             if (config.pinEnter()) add("Enter")
+            if (config.pinEscape()) add("Esc")
         }
         val next = Settings(keys, config.pinKeysAtBottom())
         handler.post {

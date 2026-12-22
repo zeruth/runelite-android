@@ -140,6 +140,19 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	  * extra thread is pure memory + scheduling cost on a phone. */
 	static final int MAX_RENDER_THREADS = 4;
 
+	/** Chebyshev zone radius around the player rebuilt synchronously during swapScene so
+	  * immediate surroundings render on frame 1 without pop-in. Distant outer zones stream
+	  * in on subsequent client ticks so teleports don't freeze the game. */
+	private static final int IMMEDIATE_ZONE_RADIUS = 3;
+	private static final long SWAP_SCENE_BUDGET_NS = 24_000_000L;
+	private static final long TICK_REBUILD_BUDGET_NS = 8_000_000L;
+	private static final int DIRECT_DIRTY_THRESHOLD = 12;
+
+	private static boolean is32Bit()
+	{
+		return !android.os.Process.is64Bit();
+	}
+
 	private static final int UNIFORM_BUFFER_SIZE = 5 * Float.BYTES;
 
 	// Attachment lists for glInvalidateFramebuffer. Preallocated because they are handed
@@ -258,6 +271,19 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 
 	private SceneContext root;
 	private SceneContext[] subs;
+
+	// Pending toplevel zone table prepared in loadScene() and committed in swapScene().
+	// Holds only reused Zone references from root.zones or empty Zone shells (zero GL
+	// allocations), so a double loadScene() can safely overwrite it with no leaks.
+	private final Object sceneSwapLock = new Object();
+	private Zone[][] pendingRootZones;
+	private java.util.Map<Integer, Integer> pendingRootRoofChanges;
+
+	// Reusable CPU staging buffers for GLES static zone uploads (replaces per-zone
+	// glMapBufferRange/glUnmapBuffer which fragments 32-bit VA space and stalls Android 8
+	// drivers across 100s of zones during teleports/dungeon transitions).
+	private ByteBuffer staticZoneBufO;
+	private ByteBuffer staticZoneBufA;
 
 	SceneContext context(Scene scene)
 	{
@@ -500,8 +526,22 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	 */
 	private int renderThreadCount()
 	{
+		// On 32-bit Android processes (e.g. Android 8/armeabi-v7a), each worker thread adds
+		// a 2.6 MB ModelUploader + multi-MB mapped VAO pools in tight virtual address space.
+		if (is32Bit())
+		{
+			return 0;
+		}
 		int cpus = Runtime.getRuntime().availableProcessors();
 		return Math.max(0, Math.min(cpus - 1, Math.min(config.numThreads(), MAX_RENDER_THREADS)));
+	}
+
+	private int effectiveExpandedMapLoadingZones()
+	{
+		int requested = config.expandedMapLoadingZones();
+		// Cap extended scene loading on 32-bit Android (15x15 = 225 zones instead of
+		// 23x23 = 529 zones) to cut peak static geometry VRAM and scene transition lag.
+		return is32Bit() ? Math.min(requested, 1) : requested;
 	}
 
 	/**
@@ -569,7 +609,7 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 
 			client.setDrawCallbacks(this);
 			setupGpuFlags();
-			client.setExpandedMapLoading(config.expandedMapLoadingZones());
+			client.setExpandedMapLoading(effectiveExpandedMapLoadingZones());
 			applyFpsConfig();
 
 			// Force the BufferProvider rebuild so it gives us an RGBA-with-alpha
@@ -638,6 +678,10 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		{
 			clientThread.invokeLater(this::setupGpuFlags);
 		}
+		else if ("expandedMapLoadingChunks".equals(ev.getKey()))
+		{
+			clientThread.invokeLater(() -> client.setExpandedMapLoading(effectiveExpandedMapLoadingZones()));
+		}
 		else if ("numThreads".equals(ev.getKey()))
 		{
 			clientThread.invokeLater(() ->
@@ -688,20 +732,7 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		{
 			engage();
 		}
-		// Force a scene rebuild whenever the game transitions back to LOGGED_IN so
-		// freshly-loaded zones get uploaded. The actual upload is driven by the
-		// client calling loadScene/swapScene; this just makes sure we're listening.
-		if (s == GameState.LOADING)
-		{
-			// Mark all zones as needing rebuild on next swapScene.
-			if (root != null)
-			{
-				for (int x = 0; x < root.sizeX; ++x)
-					for (int z = 0; z < root.sizeZ; ++z)
-						root.zones[x][z].invalidate = true;
-			}
-		}
-		else if (s == GameState.STARTING)
+		if (s == GameState.STARTING)
 		{
 			// Logout/relog can reload the texture set. Flag the texture array for rebuild;
 			// draw() frees + re-inits it once the GL context is current (matches upstream
@@ -742,6 +773,13 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 
 				// Free per-WorldView static-scene zone VBOs/VAOs (root + sub-views).
 				// startUp() re-allocates these on the next enable, so null them out.
+				synchronized (sceneSwapLock)
+				{
+					pendingRootZones = null;
+					pendingRootRoofChanges = null;
+				}
+				staticZoneBufO = null;
+				staticZoneBufA = null;
 				if (root != null)
 				{
 					root.free();
@@ -880,6 +918,11 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 
 		// Static-scene geometry lives in per-zone VBOs/VAOs that are now invalid. Mark
 		// every zone dirty so it re-uploads into fresh buffers on the next rebuild.
+		synchronized (sceneSwapLock)
+		{
+			pendingRootZones = null;
+			pendingRootRoofChanges = null;
+		}
 		invalidateAllZones();
 	}
 
@@ -1449,84 +1492,208 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	@Override
 	public void swapScene(Scene scene)
 	{
-		// Rebuild any zones the client has marked dirty since the last swap.
-		// This is where SceneUploader actually walks tile/object geometry and
-		// fills a VBO with per-vertex (pos, abhsl, uv) — the GL work that makes
-		// drawZoneOpaque/Alpha later actually have data to draw.
+		// Commit any zone reuse/cull table prepared by loadScene(), freeing ALL non-reused
+		// old zones BEFORE allocating any new zone VBOs (halving peak 32-bit VRAM/VA usage
+		// on teleports and dungeon transitions), then build zones nearest-to-player first.
 		if (!glInitted) return;
 		if (!Gfx.makeCurrent()) return;
-		rebuild(scene);
-	}
 
-	private void rebuild(Scene scene)
-	{
 		SceneContext ctx = context(scene);
 		if (ctx == null) return;
 
-		// Clamp to the actual scene tile-array dims. The root SceneContext is sized to
-		// NUM_ZONES (23, sized for an EXTENDED 184-tile toplevel scene), but the
-		// meteor-mp client serves instance toplevel scenes as plain 104-tile arrays.
-		// Iterating to NUM_ZONES would AIOOBE inside SceneUploader.zoneSize for every
-		// zone past index 12 — the surrounding try/catch keeps the render thread
-		// alive but leaves those zones un-built, so all static geometry past x=12
-		// (and any dynamic entity hosted on top of it, e.g. the Giant Gemstone Crab)
-		// has no zone backing and never renders.
 		final Tile[][][] tiles = scene.getExtendedTiles();
 		final int maxX = Math.min(ctx.sizeX, tiles[0].length >> 3);
 		final int maxZ = Math.min(ctx.sizeZ, tiles[0][0].length >> 3);
 
-		for (int x = 0; x < maxX; ++x)
+		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
 		{
-			for (int z = 0; z < maxZ; ++z)
+			if (!commitPendingRootZones(ctx))
+			{
+				// Fallback when swapScene runs without a preceding loadScene: free any
+				// zones outside the new scene's dimensions and any invalidated old zones
+				// up front before allocating new VBOs.
+				freeOutOfBoundsAndInvalidated(ctx, maxX, maxZ);
+			}
+			rebuildBudgeted(scene, ctx, maxX, maxZ, SWAP_SCENE_BUDGET_NS, IMMEDIATE_ZONE_RADIUS);
+		}
+		else
+		{
+			freeOutOfBoundsAndInvalidated(ctx, maxX, maxZ);
+			rebuildBudgeted(scene, ctx, maxX, maxZ, Long.MAX_VALUE, Integer.MAX_VALUE);
+		}
+	}
+
+	private boolean commitPendingRootZones(SceneContext ctx)
+	{
+		Zone[][] nextZones;
+		java.util.Map<Integer, Integer> roofChanges;
+		synchronized (sceneSwapLock)
+		{
+			nextZones = pendingRootZones;
+			roofChanges = pendingRootRoofChanges;
+			pendingRootZones = null;
+			pendingRootRoofChanges = null;
+		}
+		if (nextZones == null) return false;
+		for (int x = 0; x < ctx.sizeX; ++x)
+		{
+			for (int z = 0; z < ctx.sizeZ; ++z)
+			{
+				Zone old = ctx.zones[x][z];
+				if (old.cull)
+				{
+					old.free();
+					old.initialized = false;
+					old.invalidate = false;
+				}
+				else if (old.initialized && roofChanges != null && !roofChanges.isEmpty())
+				{
+					old.updateRoofs(roofChanges);
+				}
+			}
+		}
+		ctx.zones = nextZones;
+		return true;
+	}
+
+	private static void freeOutOfBoundsAndInvalidated(SceneContext ctx, int maxX, int maxZ)
+	{
+		for (int x = 0; x < ctx.sizeX; ++x)
+		{
+			for (int z = 0; z < ctx.sizeZ; ++z)
 			{
 				Zone zone = ctx.zones[x][z];
-				if (!zone.invalidate) continue;
-
-				// Defense in depth: an exception inside one zone's upload (oversize
-				// model, GL buffer alloc failure, anything) used to kill the entire
-				// rebuild loop — every remaining zone in the scene was then left
-				// invalidated-but-unbuilt until the next swapScene. A user reported
-				// "crash on region reload"; this catch keeps the rest of the scene
-				// building so one bad object can only blank one zone.
-				try
+				if (x >= maxX || z >= maxZ)
 				{
-					rebuildOneZone(scene, ctx, x, z);
+					if (zone.initialized || zone.vboO != null || zone.vboA != null)
+					{
+						zone.free();
+					}
+					zone.initialized = false;
+					zone.invalidate = false;
 				}
-				catch (Throwable t)
+				else if (zone.invalidate && (zone.initialized || zone.vboO != null || zone.vboA != null))
 				{
-					Log.w(TAG, "zone rebuild failed at (" + x + "," + z + "): " + t, t);
-					// Re-arm invalidate so a subsequent swapScene can retry; the
-					// zone slot now contains whatever partial state we left it in,
-					// but free() at the top of the next attempt will clean up.
-					ctx.zones[x][z].invalidate = true;
+					zone.free();
+					zone.initialized = false;
 				}
 			}
 		}
 	}
 
+	private void rebuildBudgeted(Scene scene, SceneContext ctx, int maxX, int maxZ, long budgetNs, int immediateRadius)
+	{
+		// Center the spiral on the camera's current zone (falling back to scene center,
+		// which is where the player lands right after a fresh teleport/dungeon load).
+		final int offset = scene.getWorldViewId() == WorldView.TOPLEVEL ? (SCENE_OFFSET >> 3) : 0;
+		int centerX = (ctx.cameraX >> 10) + offset;
+		int centerZ = (ctx.cameraZ >> 10) + offset;
+		if (centerX < 0 || centerX >= maxX || centerZ < 0 || centerZ >= maxZ)
+		{
+			centerX = maxX / 2;
+			centerZ = maxZ / 2;
+		}
+
+		// Collect invalidated zones and sort nearest-to-center first so the visible area
+		// around the player always completes before distant outer chunks.
+		int[] dirtyPacked = new int[maxX * maxZ];
+		int count = 0;
+		for (int x = 0; x < maxX; ++x)
+		{
+			for (int z = 0; z < maxZ; ++z)
+			{
+				if (ctx.zones[x][z].invalidate)
+				{
+					int dx = x - centerX;
+					int dz = z - centerZ;
+					int distSq = dx * dx + dz * dz;
+					dirtyPacked[count++] = (distSq << 12) | (x << 6) | z;
+				}
+			}
+		}
+		if (count == 0) return;
+
+		java.util.Arrays.sort(dirtyPacked, 0, count);
+
+		final long startNs = budgetNs == Long.MAX_VALUE ? 0L : System.nanoTime();
+		for (int i = 0; i < count; ++i)
+		{
+			int packed = dirtyPacked[i];
+			int x = (packed >> 6) & 0x3F;
+			int z = packed & 0x3F;
+			boolean mustBuildNow = Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) <= immediateRadius;
+			if (!mustBuildNow && i > 0 && budgetNs != Long.MAX_VALUE && (System.nanoTime() - startNs) >= budgetNs)
+			{
+				break;
+			}
+			// Defense in depth: an exception inside one zone's upload (oversize
+			// model, GL buffer alloc failure, anything) must not kill the entire
+			// rebuild loop and leave every remaining zone unbuilt.
+			try
+			{
+				rebuildOneZone(scene, ctx, x, z);
+			}
+			catch (Throwable t)
+			{
+				Log.w(TAG, "zone rebuild failed at (" + x + "," + z + "): " + t, t);
+				ctx.zones[x][z].invalidate = true;
+			}
+		}
+	}
+
+	private static ByteBuffer ensureStagingBuffer(ByteBuffer current, int needBytes)
+	{
+		if (current != null && current.capacity() >= needBytes)
+		{
+			return current;
+		}
+		int alloc = ((needBytes + 65535) / 65536) * 65536;
+		return ByteBuffer.allocateDirect(alloc).order(ByteOrder.nativeOrder());
+	}
+
 	private void rebuildOneZone(Scene scene, SceneContext ctx, int x, int z)
 	{
 		Zone zone = ctx.zones[x][z];
+		boolean wasDirty = zone.dirty;
 		zone.free();
 		zone = ctx.zones[x][z] = new Zone();
 
 		clientUploader.zoneSize(scene, zone, x, z);
 
 		VBO o = null, a = null;
-		int sz = zone.sizeO * Zone.VERT_SIZE * 3;
-		if (sz > 0)
+		int szO = zone.sizeO * Zone.VERT_SIZE * 3;
+		int szA = zone.sizeA * Zone.VERT_SIZE * 3;
+		if (!Gfx.vulkan)
 		{
-			o = new VBO(sz);
-			o.init(GLES20.GL_STATIC_DRAW);
-			o.map();
+			if (szO > 0)
+			{
+				o = new VBO(szO);
+				o.initHandle();
+				staticZoneBufO = ensureStagingBuffer(staticZoneBufO, szO);
+				o.attachStaging(staticZoneBufO);
+			}
+			if (szA > 0)
+			{
+				a = new VBO(szA);
+				a.initHandle();
+				staticZoneBufA = ensureStagingBuffer(staticZoneBufA, szA);
+				a.attachStaging(staticZoneBufA);
+			}
 		}
-
-		sz = zone.sizeA * Zone.VERT_SIZE * 3;
-		if (sz > 0)
+		else
 		{
-			a = new VBO(sz);
-			a.init(GLES20.GL_STATIC_DRAW);
-			a.map();
+			if (szO > 0)
+			{
+				o = new VBO(szO);
+				o.init(GLES20.GL_STATIC_DRAW);
+				o.map();
+			}
+			if (szA > 0)
+			{
+				a = new VBO(szA);
+				a.init(GLES20.GL_STATIC_DRAW);
+				a.map();
+			}
 		}
 
 		zone.init(o, a);
@@ -1536,16 +1703,153 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		zone.unmap();
 		zone.initialized = true;
 		zone.invalidate = false;
-		zone.dirty = true;
+		zone.dirty = wasDirty;
+	}
+
+	private static boolean canReuse(Zone[][] zones, int maxX, int maxZ, int zx, int zz)
+	{
+		for (int x = zx - 1; x <= zx + 1; ++x)
+		{
+			if (x < 0 || x >= maxX) return false;
+			for (int z = zz - 1; z <= zz + 1; ++z)
+			{
+				if (z < 0 || z >= maxZ) return false;
+				Zone zone = zones[x][z];
+				if (!zone.initialized || (zone.sizeO == 0 && zone.sizeA == 0)) return false;
+			}
+		}
+		return true;
 	}
 
 	@Override
 	public void loadScene(Scene scene)
 	{
-		// Hook for scene-load notifications. Zone (re)builds happen lazily in
-		// preSceneDraw via the invalidate flag.
 		SceneContext ctx = context(scene);
 		if (ctx == null) return;
+
+		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
+		{
+			// Strip tiles belonging to unrelated neighboring regions (crucial for
+			// underground/off-main-map areas like Barrows crypts where many dungeons
+			// sit packed inside the same extended scene grid).
+			regionManager.prepare(scene);
+
+			final Tile[][][] tiles = scene.getExtendedTiles();
+			final int maxX = Math.min(ctx.sizeX, tiles[0].length >> 3);
+			final int maxZ = Math.min(ctx.sizeZ, tiles[0][0].length >> 3);
+
+			Zone[][] newZones = new Zone[ctx.sizeX][ctx.sizeZ];
+			java.util.Map<Integer, Integer> roofChanges = new java.util.HashMap<>();
+
+			WorldView top = client.getTopLevelWorldView();
+			Scene prev = top != null ? top.getScene() : null;
+			final GameState gameState = client.getGameState();
+
+			synchronized (sceneSwapLock)
+			{
+				for (int x = 0; x < ctx.sizeX; ++x)
+				{
+					for (int z = 0; z < ctx.sizeZ; ++z)
+					{
+						ctx.zones[x][z].cull = true;
+					}
+				}
+
+				if (prev != null && prev != scene
+					&& prev.isInstance() == scene.isInstance()
+					&& gameState == GameState.LOGGED_IN)
+				{
+					Tile[][][] prevTiles = prev.getExtendedTiles();
+					int prevMaxX = Math.min(ctx.sizeX, prevTiles[0].length >> 3);
+					int prevMaxZ = Math.min(ctx.sizeZ, prevTiles[0][0].length >> 3);
+					int dx = (scene.getBaseX() - prev.getBaseX()) >> 3;
+					int dy = (scene.getBaseY() - prev.getBaseY()) >> 3;
+					int[][][] prevTemplates = scene.isInstance() ? prev.getInstanceTemplateChunks() : null;
+					int[][][] curTemplates = scene.isInstance() ? scene.getInstanceTemplateChunks() : null;
+					int[][][] prids = prev.getRoofs();
+					int[][][] nrids = scene.getRoofs();
+
+					for (int x = 0; x < maxX; ++x)
+					{
+						next:
+						for (int z = 0; z < maxZ; ++z)
+						{
+							int ox = x + dx;
+							int oz = z + dy;
+							if (!canReuse(ctx.zones, prevMaxX, prevMaxZ, ox, oz)) continue;
+
+							if (scene.isInstance() && prevTemplates != null && curTemplates != null)
+							{
+								int jx = x - (SCENE_OFFSET >> 3);
+								int jz = z - (SCENE_OFFSET >> 3);
+								int jox = ox - (SCENE_OFFSET >> 3);
+								int joz = oz - (SCENE_OFFSET >> 3);
+								int jagZones = Constants.SCENE_SIZE >> 3;
+								if (jx >= 0 && jx < jagZones && jz >= 0 && jz < jagZones
+									&& jox >= 0 && jox < jagZones && joz >= 0 && joz < jagZones)
+								{
+									for (int lvl = 0; lvl < 4; ++lvl)
+									{
+										if (prevTemplates[lvl][jox][joz] != curTemplates[lvl][jx][jz])
+										{
+											continue next;
+										}
+									}
+								}
+							}
+
+							Zone old = ctx.zones[ox][oz];
+							if (old.dirty) continue;
+
+							if (prids != null && nrids != null)
+							{
+								for (int lvl = 0; lvl < 4; ++lvl)
+								{
+									for (int tx = 0; tx < 8; ++tx)
+									{
+										for (int tz = 0; tz < 8; ++tz)
+										{
+											int prid = prids[lvl][(ox << 3) + tx][(oz << 3) + tz];
+											int nrid = nrids[lvl][(x << 3) + tx][(z << 3) + tz];
+											if (prid != nrid && (prid == 0 || nrid == 0))
+											{
+												continue next;
+											}
+											Integer orid = roofChanges.putIfAbsent(prid, nrid);
+											if (orid != null && orid != nrid)
+											{
+												continue next;
+											}
+										}
+									}
+								}
+							}
+
+							old.cull = false;
+							newZones[x][z] = old;
+						}
+					}
+				}
+
+				for (int x = 0; x < ctx.sizeX; ++x)
+				{
+					for (int z = 0; z < ctx.sizeZ; ++z)
+					{
+						if (newZones[x][z] == null)
+						{
+							Zone fresh = new Zone();
+							fresh.invalidate = (x < maxX && z < maxZ);
+							newZones[x][z] = fresh;
+						}
+					}
+				}
+
+				pendingRootZones = newZones;
+				pendingRootRoofChanges = roofChanges;
+			}
+			return;
+		}
+
 		final Tile[][][] tiles = scene.getExtendedTiles();
 		final int maxX = Math.min(ctx.sizeX, tiles[0].length >> 3);
 		final int maxZ = Math.min(ctx.sizeZ, tiles[0][0].length >> 3);
@@ -1615,6 +1919,7 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		if (ctx == null) return;
 		if (zx < 0 || zz < 0 || zx >= ctx.sizeX || zz >= ctx.sizeZ) return;
 		Zone z = ctx.zones[zx][zz];
+		z.dirty = true;
 		if (!z.invalidate)
 		{
 			z.invalidate = true;
@@ -1649,25 +1954,38 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	{
 		SceneContext ctx = context(scene);
 		if (ctx == null) return;
+		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
+		{
+			commitPendingRootZones(ctx);
+		}
 		// Cheap fast path: bail out of the EGL/GL section entirely when nothing changed
 		// this tick. Clamped to the scene's real tile dims so we don't pick up stale
-		// invalidate=true on zones beyond the scene bounds (otherwise we'd trip the
-		// dirty check every tick and re-enter rebuild() which would just skip them
-		// again — wasted GL section every tick).
+		// invalidate=true on zones beyond the scene bounds.
 		final Tile[][][] tiles = scene.getExtendedTiles();
 		final int maxX = Math.min(ctx.sizeX, tiles[0].length >> 3);
 		final int maxZ = Math.min(ctx.sizeZ, tiles[0][0].length >> 3);
-		boolean anyDirty = false;
-		outer:
+		int dirtyCount = 0;
 		for (int x = 0; x < maxX; ++x)
 		{
 			for (int z = 0; z < maxZ; ++z)
 			{
-				if (ctx.zones[x][z].invalidate) { anyDirty = true; break outer; }
+				if (ctx.zones[x][z].invalidate)
+				{
+					dirtyCount++;
+				}
 			}
 		}
-		if (!anyDirty) return;
-		rebuild(scene);
+		if (dirtyCount == 0) return;
+		// Small per-tick invalidations (doors, gates, levers) flush immediately; larger
+		// batches (streaming distant outer zones after a teleport/load) stay budgeted.
+		if (dirtyCount <= DIRECT_DIRTY_THRESHOLD)
+		{
+			rebuildBudgeted(scene, ctx, maxX, maxZ, Long.MAX_VALUE, Integer.MAX_VALUE);
+		}
+		else
+		{
+			rebuildBudgeted(scene, ctx, maxX, maxZ, TICK_REBUILD_BUDGET_NS, 0);
+		}
 	}
 
 	@Override

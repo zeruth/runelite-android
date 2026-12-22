@@ -125,6 +125,10 @@ public interface MobileConfig extends Config
 		description = "Show Enter on the toolbar.", section = pinnedKeys, position = 19)
 	default boolean pinEnter() { return false; }
 
+	@ConfigItem(keyName = "pinEscape", name = "Pin Escape",
+		description = "Show Escape on the toolbar.", section = pinnedKeys, position = 20)
+	default boolean pinEscape() { return false; }
+
 	// No Lombok here: SwingPanelHost (Kotlin) reads getScale(), and Kotlin compiles
 	// against these sources before Lombok has generated anything.
 	enum SidebarScale

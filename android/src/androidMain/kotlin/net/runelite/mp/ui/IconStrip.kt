@@ -195,6 +195,7 @@ private fun PinnedKeyChips(keys: List<String>, maxHeight: androidx.compose.ui.un
                 else when (key) {
                     "Space" -> KeyDispatch.sendSpace()
                     "Enter" -> KeyDispatch.sendEnter()
+                    "Esc" -> KeyDispatch.sendEscape()
                     "↑" -> KeyDispatch.sendKey(KeyEvent.VK_UP)
                     "↓" -> KeyDispatch.sendKey(KeyEvent.VK_DOWN)
                     "←" -> KeyDispatch.sendKey(KeyEvent.VK_LEFT)
