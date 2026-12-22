@@ -57,6 +57,50 @@ class VBO
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
 
+	void initHandle()
+	{
+		this.usage = GL_STATIC_DRAW;
+		int[] arr = new int[1];
+		glGenBuffers(1, arr, 0);
+		bufId = arr[0];
+	}
+
+	/**
+	 * Bind a reusable CPU staging ByteBuffer as {@link #vb} so static zone geometry can
+	 * be uploaded with a single {@code glBufferData} call instead of per-zone
+	 * {@code glMapBufferRange}/{@code glUnmapBuffer} cycles (which fragment 32-bit
+	 * address space and stall Android 8 GLES drivers on scene transitions).
+	 */
+	void attachStaging(ByteBuffer staging)
+	{
+		staging.clear();
+		this.buffer = staging;
+		this.vb = staging.asIntBuffer();
+		this.mapped = false;
+	}
+
+	/** Upload written ints from the attached staging buffer and detach it. */
+	void uploadStaging()
+	{
+		if (vb == null || buffer == null) return;
+		len = vb.position();
+		vb = null;
+		ByteBuffer data = this.buffer;
+		this.buffer = null;
+		int byteLen = len * Integer.BYTES;
+		glBindBuffer(GL_ARRAY_BUFFER, bufId);
+		if (byteLen > 0)
+		{
+			data.position(0).limit(byteLen);
+			glBufferData(GL_ARRAY_BUFFER, byteLen, data, GL_STATIC_DRAW);
+		}
+		else
+		{
+			glBufferData(GL_ARRAY_BUFFER, 0, null, GL_STATIC_DRAW);
+		}
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+	}
+
 	void destroy()
 	{
 		if (mapped)
@@ -66,8 +110,13 @@ class VBO
 			glBindBuffer(GL_ARRAY_BUFFER, 0);
 			mapped = false;
 		}
-		glDeleteBuffers(1, new int[]{ bufId }, 0);
-		bufId = 0;
+		vb = null;
+		buffer = null;
+		if (bufId != 0)
+		{
+			glDeleteBuffers(1, new int[]{ bufId }, 0);
+			bufId = 0;
+		}
 	}
 
 	void map()
@@ -96,9 +145,15 @@ class VBO
 
 	void unmap()
 	{
+		if (!mapped && buffer != null && vb != null)
+		{
+			uploadStaging();
+			return;
+		}
 		assert mapped;
 		len = vb.position();
 		vb = null;
+		buffer = null;
 
 		glBindBuffer(GL_ARRAY_BUFFER, bufId);
 		if (usage != GL_STATIC_DRAW)

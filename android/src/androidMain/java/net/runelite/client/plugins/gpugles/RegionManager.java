@@ -94,13 +94,15 @@ class RegionManager
 		int cmsx = sx + GpuGlesPlugin.SCENE_OFFSET;
 		int cmsy = sy + GpuGlesPlugin.SCENE_OFFSET;
 		Tile[][][] tiles = scene.getExtendedTiles();
+		int maxX = Math.min(Constants.EXTENDED_SCENE_SIZE, tiles[0].length);
+		int maxY = Math.min(Constants.EXTENDED_SCENE_SIZE, tiles[0][0].length);
 		for (int x = 0; x < 8; ++x)
 		{
 			for (int y = 0; y < 8; ++y)
 			{
 				int msx = cmsx + x;
 				int msy = cmsy + y;
-				if (msx >= 0 && msx < Constants.EXTENDED_SCENE_SIZE && msy >= 0 && msy < Constants.EXTENDED_SCENE_SIZE)
+				if (msx >= 0 && msx < maxX && msy >= 0 && msy < maxY)
 				{
 					for (int z = 0; z < Constants.MAX_Z; ++z)
 					{

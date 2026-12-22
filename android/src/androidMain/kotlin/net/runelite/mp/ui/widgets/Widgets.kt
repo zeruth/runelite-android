@@ -243,7 +243,11 @@ fun TextRow(
             var local by remember(value) { mutableStateOf(value) }
             BasicTextField(
                 value = local,
-                onValueChange = { local = it; onChange(it) },
+                onValueChange = {
+                    val sanitized = it.replace("\r", "").replace("\n", "")
+                    local = sanitized
+                    onChange(sanitized)
+                },
                 singleLine = true,
                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Text),

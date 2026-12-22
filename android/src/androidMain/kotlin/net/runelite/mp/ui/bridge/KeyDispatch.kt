@@ -121,7 +121,7 @@ object KeyDispatch {
     }
 
     fun sendEscape() {
-        sendKey(KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED)
+        sendKey(KeyEvent.VK_ESCAPE, '\u001b')
     }
 
     fun sendTab() {
@@ -191,15 +191,19 @@ object KeyDispatch {
      * have no AWT mapping for — and every key in [SYSTEM_KEYS] — is left alone so the
      * platform's own handling (volume rocker, back gesture, media buttons) still runs.
      */
+    /** Linux evdev KEY_ESC scancode; some Android tablets/keyboards map it to KEYCODE_BACK. */
+    private const val SCANCODE_ESC = 1
+
     fun sendAndroidKeyEvent(event: AndroidKeyEvent): Boolean {
-        if (isSystemKey(event.keyCode)) {
+        val isHardwareEsc = event.keyCode == AndroidKeyEvent.KEYCODE_BACK && event.scanCode == SCANCODE_ESC
+        if (!isHardwareEsc && isSystemKey(event.keyCode)) {
             return false
         }
         val numLock = (event.metaState and AndroidKeyEvent.META_NUM_LOCK_ON) != 0
         net.runelite.awt.impl.HostToolkit.updateLockingKeys(
             (event.metaState and AndroidKeyEvent.META_CAPS_LOCK_ON) != 0, numLock,
             (event.metaState and AndroidKeyEvent.META_SCROLL_LOCK_ON) != 0)
-        val vk = androidKeyCodeToAwt(event.keyCode, numLock)
+        val vk = if (isHardwareEsc) KeyEvent.VK_ESCAPE else androidKeyCodeToAwt(event.keyCode, numLock)
         val mods = androidMetaToAwtModifiers(event.metaState) or ModifierState.modifierMask()
         val keyChar = desktopKeyChar(event, vk, mods)
 

@@ -162,7 +162,7 @@ public class OkHttpTest
 			client.newCall(withoutUserAgent).execute().close();
 			received = server.takeRequest(1, TimeUnit.SECONDS);
 			Assert.assertNotNull(received);
-			assertTrue(received.getHeader("User-Agent").startsWith("okhttp/"));
+			assertTrue(received.getHeader("User-Agent").startsWith("RuneLite/" + RuneLiteProperties.getVersion()));
 			Assert.assertEquals("test-key", received.getHeader("Authorization"));
 		}
 		finally

@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
@@ -187,6 +188,7 @@ private fun GameViewport(modifier: Modifier = Modifier) {
     var imageBitmap: ImageBitmap? by remember { mutableStateOf(null) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val mouse = remember { MouseBridge() }
+    val focusManager = LocalFocusManager.current
     // Canvas rect in window-space; null until the first frame after the AWT Canvas attaches
     // to a Window. The Compose SurfaceView host re-maps this through ContentScale.Fit each
     // recomposition to track resizes and the canvas being moved around inside the frame.
@@ -370,8 +372,14 @@ private fun GameViewport(modifier: Modifier = Modifier) {
                         // A mouse or touchpad is driven 1:1 by MouseBridge below.
                         if (pointerKind(event) != PointerKind.Touch) continue
                         when (event.type) {
-                            PointerEventType.Move, PointerEventType.Enter,
                             PointerEventType.Press -> {
+                                // Clear any focused Compose text field (e.g. sidebar search) so
+                                // hardware keys like ESC return to the game instead of being
+                                // swallowed by editorWantsKeys().
+                                focusManager.clearFocus(force = false)
+                                dispatchMove(change.position, boxSize)
+                            }
+                            PointerEventType.Move, PointerEventType.Enter -> {
                                 dispatchMove(change.position, boxSize)
                             }
                         }
@@ -625,6 +633,9 @@ private fun GameViewport(modifier: Modifier = Modifier) {
                 object : PhysicalMouseView(context) {
                     override fun onMouseInput(id: Int, button: Int, modifiers: Int, x: Float, y: Float,
                                               time: Long, device: Int, canceled: Boolean) {
+                        if (id == java.awt.event.MouseEvent.MOUSE_PRESSED) {
+                            focusManager.clearFocus(force = false)
+                        }
                         mouse.button(id, button, Offset(x, y), IntSize(width, height), canceled)
                     }
 
@@ -1179,6 +1190,9 @@ private fun dispatchClick(offset: Offset, boxSize: IntSize, button: Int) {
     val hit = hitTest(window, winX, winY) ?: return
     val target = walkUpToListener(hit.comp) ?: hit.comp
     val (lx, ly) = localCoords(target, winX, winY)
+    if (target is java.awt.Canvas) {
+        requestCanvasFocus(target)
+    }
     // Scrollbar taps must be handled before
     // emitting a click, otherwise the pending scene Walk here action wins.
     if (button == BUTTON1 && target is java.awt.Canvas &&
@@ -1233,6 +1247,9 @@ private class MouseDragSession(
     private var lastY = originWinY - originAbsY
 
     fun start() {
+        if (target is java.awt.Canvas) {
+            requestCanvasFocus(target)
+        }
         // MOVED to park the cursor at the press point, then the actual PRESSED.
         fireMouse(target, java.awt.event.MouseEvent.MOUSE_MOVED, lastX, lastY, java.awt.event.MouseEvent.NOBUTTON, false)
         fireMouse(target, java.awt.event.MouseEvent.MOUSE_PRESSED, lastX, lastY, button, true)
@@ -1538,6 +1555,21 @@ private fun localCoords(target: java.awt.Component, wx: Int, wy: Int): Pair<Int,
     return (wx - dx) to (wy - dy)
 }
 
+/**
+ * Return AWT focus to the game Canvas when the user clicks or taps inside the game
+ * viewport. Without this, tapping any Swing sidebar panel leaves KeyboardFocusManager's
+ * focusOwner on the sidebar component, so subsequent hardware keys (including ESC to
+ * close the bank/interfaces) get routed to the sidebar instead of the game.
+ */
+private fun requestCanvasFocus(canvas: java.awt.Canvas) {
+    if (canvas.isFocusOwner) return
+    java.awt.EventQueue.invokeLater {
+        if (canvas.isVisible && !canvas.isFocusOwner) {
+            canvas.requestFocusInWindow()
+        }
+    }
+}
+
 private fun fireMouse(target: java.awt.Component, id: Int, x: Int, y: Int, button: Int, pressed: Boolean) {
     val mods = if (pressed) when (button) {
         BUTTON1 -> java.awt.event.InputEvent.BUTTON1_DOWN_MASK
@@ -1669,6 +1701,9 @@ private class MouseBridge {
 
         held = held or mask
         val g = grab ?: return
+        if (g is java.awt.Canvas) {
+            requestCanvasFocus(g)
+        }
         val (lx, ly) = localCoords(g, wx, wy)
         fire(g, java.awt.event.MouseEvent.MOUSE_PRESSED, lx, ly, held, button, clickCount)
     }
