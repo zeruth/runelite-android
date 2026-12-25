@@ -276,8 +276,10 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	// Holds only reused Zone references from root.zones or empty Zone shells (zero GL
 	// allocations), so a double loadScene() can safely overwrite it with no leaks.
 	private final Object sceneSwapLock = new Object();
+	private Scene pendingRootScene;
 	private Zone[][] pendingRootZones;
 	private java.util.Map<Integer, Integer> pendingRootRoofChanges;
+	private Scene activeRootScene;
 
 	// Reusable CPU staging buffers for GLES static zone uploads (replaces per-zone
 	// glMapBufferRange/glUnmapBuffer which fragments 32-bit VA space and stalls Android 8
@@ -775,8 +777,10 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 				// startUp() re-allocates these on the next enable, so null them out.
 				synchronized (sceneSwapLock)
 				{
+					pendingRootScene = null;
 					pendingRootZones = null;
 					pendingRootRoofChanges = null;
+					activeRootScene = null;
 				}
 				staticZoneBufO = null;
 				staticZoneBufA = null;
@@ -916,14 +920,38 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		sceneFboW = sceneFboH = 0;
 		sceneSamples = 0;
 
-		// Static-scene geometry lives in per-zone VBOs/VAOs that are now invalid. Mark
-		// every zone dirty so it re-uploads into fresh buffers on the next rebuild.
+		// Static-scene geometry lives in per-zone VBOs/VAOs that are now invalid. Drop
+		// the dead handles without glDelete and replace with fresh invalidated shells.
 		synchronized (sceneSwapLock)
 		{
+			pendingRootScene = null;
 			pendingRootZones = null;
 			pendingRootRoofChanges = null;
+			activeRootScene = null;
 		}
-		invalidateAllZones();
+		resetZonesForContextLoss(root);
+		if (subs != null)
+		{
+			for (SceneContext s : subs)
+			{
+				resetZonesForContextLoss(s);
+			}
+		}
+	}
+
+	/** Replace every zone of a scene context with an invalidated shell (no glDelete). */
+	private static void resetZonesForContextLoss(SceneContext ctx)
+	{
+		if (ctx == null) return;
+		for (int x = 0; x < ctx.sizeX; ++x)
+		{
+			for (int z = 0; z < ctx.sizeZ; ++z)
+			{
+				Zone fresh = new Zone();
+				fresh.invalidate = true;
+				ctx.zones[x][z] = fresh;
+			}
+		}
 	}
 
 	/** Mark every zone of the toplevel scene and all sub-WorldViews as needing re-upload. */
@@ -1507,34 +1535,60 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 
 		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
 		{
-			if (!commitPendingRootZones(ctx))
+			if (!commitPendingRootZones(ctx, scene, maxX, maxZ, true))
 			{
-				// Fallback when swapScene runs without a preceding loadScene: free any
-				// zones outside the new scene's dimensions and any invalidated old zones
-				// up front before allocating new VBOs.
+				// Fallback when swapScene runs without a matching loadScene (e.g. after
+				// an EGL context loss cleared pendingRootZones): if the Scene changed,
+				// invalidate every in-bounds zone so stale zones from the old Scene
+				// can never survive into the new one.
+				if (activeRootScene != scene)
+				{
+					for (int x = 0; x < maxX; ++x)
+					{
+						for (int z = 0; z < maxZ; ++z)
+						{
+							ctx.zones[x][z].invalidate = true;
+						}
+					}
+				}
 				freeOutOfBoundsAndInvalidated(ctx, maxX, maxZ);
+				activeRootScene = scene;
 			}
-			rebuildBudgeted(scene, ctx, maxX, maxZ, SWAP_SCENE_BUDGET_NS, IMMEDIATE_ZONE_RADIUS);
+			rebuildBudgeted(scene, ctx, maxX, maxZ, SWAP_SCENE_BUDGET_NS, IMMEDIATE_ZONE_RADIUS, true);
 		}
 		else
 		{
 			freeOutOfBoundsAndInvalidated(ctx, maxX, maxZ);
-			rebuildBudgeted(scene, ctx, maxX, maxZ, Long.MAX_VALUE, Integer.MAX_VALUE);
+			rebuildBudgeted(scene, ctx, maxX, maxZ, Long.MAX_VALUE, Integer.MAX_VALUE, false);
 		}
 	}
 
-	private boolean commitPendingRootZones(SceneContext ctx)
+	private boolean commitPendingRootZones(SceneContext ctx, Scene scene, int maxX, int maxZ, boolean dropOnMismatch)
 	{
 		Zone[][] nextZones;
 		java.util.Map<Integer, Integer> roofChanges;
 		synchronized (sceneSwapLock)
 		{
+			if (pendingRootZones == null)
+			{
+				return false;
+			}
+			if (pendingRootScene != scene)
+			{
+				if (dropOnMismatch)
+				{
+					pendingRootScene = null;
+					pendingRootZones = null;
+					pendingRootRoofChanges = null;
+				}
+				return false;
+			}
 			nextZones = pendingRootZones;
 			roofChanges = pendingRootRoofChanges;
+			pendingRootScene = null;
 			pendingRootZones = null;
 			pendingRootRoofChanges = null;
 		}
-		if (nextZones == null) return false;
 		for (int x = 0; x < ctx.sizeX; ++x)
 		{
 			for (int z = 0; z < ctx.sizeZ; ++z)
@@ -1552,7 +1606,19 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 				}
 			}
 		}
+		for (int x = 0; x < maxX; ++x)
+		{
+			for (int z = 0; z < maxZ; ++z)
+			{
+				Zone zNext = nextZones[x][z];
+				if (!zNext.initialized)
+				{
+					zNext.invalidate = true;
+				}
+			}
+		}
 		ctx.zones = nextZones;
+		activeRootScene = scene;
 		return true;
 	}
 
@@ -1581,13 +1647,34 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		}
 	}
 
-	private void rebuildBudgeted(Scene scene, SceneContext ctx, int maxX, int maxZ, long budgetNs, int immediateRadius)
+	private void rebuildBudgeted(Scene scene, SceneContext ctx, int maxX, int maxZ, long budgetNs, int immediateRadius, boolean preferPlayerOrCenter)
 	{
-		// Center the spiral on the camera's current zone (falling back to scene center,
-		// which is where the player lands right after a fresh teleport/dungeon load).
+		// Center the spiral on the player's landing zone on a fresh scene swap (when
+		// ctx.cameraX/Z still hold the previous scene's camera), or on the live camera
+		// zone during steady-state streaming.
 		final int offset = scene.getWorldViewId() == WorldView.TOPLEVEL ? (SCENE_OFFSET >> 3) : 0;
-		int centerX = (ctx.cameraX >> 10) + offset;
-		int centerZ = (ctx.cameraZ >> 10) + offset;
+		int centerX;
+		int centerZ;
+		if (preferPlayerOrCenter)
+		{
+			net.runelite.api.Player lp = client.getLocalPlayer();
+			net.runelite.api.coords.LocalPoint loc = lp != null ? lp.getLocalLocation() : null;
+			if (loc != null)
+			{
+				centerX = (loc.getX() >> 10) + offset;
+				centerZ = (loc.getY() >> 10) + offset;
+			}
+			else
+			{
+				centerX = maxX / 2;
+				centerZ = maxZ / 2;
+			}
+		}
+		else
+		{
+			centerX = (ctx.cameraX >> 10) + offset;
+			centerZ = (ctx.cameraZ >> 10) + offset;
+		}
 		if (centerX < 0 || centerX >= maxX || centerZ < 0 || centerZ >= maxZ)
 		{
 			centerX = maxX / 2;
@@ -1756,6 +1843,7 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 				}
 
 				if (prev != null && prev != scene
+					&& prev == activeRootScene
 					&& prev.isInstance() == scene.isInstance()
 					&& gameState == GameState.LOGGED_IN)
 				{
@@ -1844,6 +1932,7 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 					}
 				}
 
+				pendingRootScene = scene;
 				pendingRootZones = newZones;
 				pendingRootRoofChanges = roofChanges;
 			}
@@ -1954,16 +2043,30 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	{
 		SceneContext ctx = context(scene);
 		if (ctx == null) return;
-		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
-		{
-			commitPendingRootZones(ctx);
-		}
-		// Cheap fast path: bail out of the EGL/GL section entirely when nothing changed
-		// this tick. Clamped to the scene's real tile dims so we don't pick up stale
+		// Cheap fast path: clamp to the scene's real tile dims so we don't pick up stale
 		// invalidate=true on zones beyond the scene bounds.
 		final Tile[][][] tiles = scene.getExtendedTiles();
 		final int maxX = Math.min(ctx.sizeX, tiles[0].length >> 3);
 		final int maxZ = Math.min(ctx.sizeZ, tiles[0][0].length >> 3);
+		boolean committedDeferredSwap = false;
+		if (scene.getWorldViewId() == WorldView.TOPLEVEL)
+		{
+			// Never commit a pending zone table prepared for a DIFFERENT Scene (e.g.
+			// loadScene(newScene) ran on the map-loader thread while onPostClientTick
+			// still sees oldScene). Prematurely swapping ctx.zones while oldScene is
+			// still active causes rebuildBudgeted to upload oldScene/empty tiles into
+			// newScene's center zones and clear invalidate=false before swapScene runs.
+			// Also skip dirty rebuilds on oldScene while a new scene swap is pending so
+			// we don't free Zone objects that pendingRootZones plans to reuse.
+			synchronized (sceneSwapLock)
+			{
+				if (pendingRootScene != null && pendingRootScene != scene)
+				{
+					return;
+				}
+			}
+			committedDeferredSwap = commitPendingRootZones(ctx, scene, maxX, maxZ, false);
+		}
 		int dirtyCount = 0;
 		for (int x = 0; x < maxX; ++x)
 		{
@@ -1976,15 +2079,19 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 			}
 		}
 		if (dirtyCount == 0) return;
+		if (committedDeferredSwap)
+		{
+			rebuildBudgeted(scene, ctx, maxX, maxZ, SWAP_SCENE_BUDGET_NS, IMMEDIATE_ZONE_RADIUS, true);
+		}
 		// Small per-tick invalidations (doors, gates, levers) flush immediately; larger
 		// batches (streaming distant outer zones after a teleport/load) stay budgeted.
-		if (dirtyCount <= DIRECT_DIRTY_THRESHOLD)
+		else if (dirtyCount <= DIRECT_DIRTY_THRESHOLD)
 		{
-			rebuildBudgeted(scene, ctx, maxX, maxZ, Long.MAX_VALUE, Integer.MAX_VALUE);
+			rebuildBudgeted(scene, ctx, maxX, maxZ, Long.MAX_VALUE, Integer.MAX_VALUE, false);
 		}
 		else
 		{
-			rebuildBudgeted(scene, ctx, maxX, maxZ, TICK_REBUILD_BUDGET_NS, 0);
+			rebuildBudgeted(scene, ctx, maxX, maxZ, TICK_REBUILD_BUDGET_NS, 0, false);
 		}
 	}
 

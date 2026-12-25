@@ -124,6 +124,7 @@ class Zone
 		}
 
 		alphaModels.clear();
+		initialized = false;
 	}
 
 	void unmap()
