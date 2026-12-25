@@ -212,9 +212,14 @@ private fun ConfigControl(
             }
             else
             {
-                // No range — render as text field. Int parsing happens at write time.
-                TextRow(label, desc, v.toString()) { txt ->
-                    val parsed = txt.toIntOrNull()
+                // No range — render as numeric text field. Int parsing happens at write time.
+                TextRow(
+                    label = label,
+                    description = desc,
+                    value = v.toString(),
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                ) { txt ->
+                    val parsed = txt.trim().toIntOrNull()
                     if (parsed != null) set(field.key, parsed.toString())
                 }
             }

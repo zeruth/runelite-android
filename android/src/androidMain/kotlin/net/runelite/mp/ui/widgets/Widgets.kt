@@ -228,6 +228,9 @@ fun TextRow(
     description: String?,
     value: String,
     secret: Boolean = false,
+    keyboardType: androidx.compose.ui.text.input.KeyboardType =
+        if (secret) androidx.compose.ui.text.input.KeyboardType.Password
+        else androidx.compose.ui.text.input.KeyboardType.Text,
     onChange: (String) -> Unit,
 )
 {
@@ -250,7 +253,7 @@ fun TextRow(
                 },
                 singleLine = true,
                 visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Text),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
                 textStyle = TextStyle(color = RlPalette.TextPrimary, fontSize = 13.sp),
                 cursorBrush = SolidColor(RlPalette.Accent),
                 modifier = Modifier
