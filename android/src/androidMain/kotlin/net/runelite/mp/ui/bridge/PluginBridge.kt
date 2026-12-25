@@ -1,5 +1,8 @@
 package net.runelite.mp.ui.bridge
 
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import net.runelite.client.config.Config
 import net.runelite.client.config.ConfigManager
 import net.runelite.client.plugins.Plugin
@@ -101,6 +104,7 @@ internal object PluginBridge
             {
                 pm.setPluginEnabled(plugin, enabled)
                 if (enabled) pm.startPlugin(plugin) else pm.stopPlugin(plugin)
+                flushConfigDebounced()
             }
             catch (t: Throwable)
             {
@@ -138,6 +142,50 @@ internal object PluginBridge
     {
         val cm = RuneLiteAccess.instance(ConfigManager::class.java) ?: return
         if (value == null) cm.unsetConfiguration(group, key) else cm.setConfiguration(group, key, value)
+        flushConfigDebounced()
+    }
+
+    private val flushLock = Any()
+    private var pendingFlush: ScheduledFuture<*>? = null
+
+    /**
+     * Schedule a background [ConfigManager.sendConfig] flush shortly after UI edits.
+     * Vanilla RuneLite flushes dirty config on a random 30s–5.5m timer or desktop
+     * ClientShutdown, which never fires when an Android user swipes the app away.
+     */
+    fun flushConfigDebounced(delayMs: Long = 1500L)
+    {
+        val cm = RuneLiteAccess.instance(ConfigManager::class.java) ?: return
+        val exec = RuneLiteAccess.instance(ScheduledExecutorService::class.java) ?: return
+        synchronized(flushLock)
+        {
+            pendingFlush?.cancel(false)
+            pendingFlush = exec.schedule({
+                try { cm.sendConfig() }
+                catch (t: Throwable) { android.util.Log.w("PluginBridge", "debounced sendConfig failed", t) }
+            }, delayMs, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** Flush dirty [ConfigManager] edits to disk immediately on a background executor (e.g. Activity.onStop). */
+    fun flushConfigNow()
+    {
+        val cm = RuneLiteAccess.instance(ConfigManager::class.java) ?: return
+        val exec = RuneLiteAccess.instance(ScheduledExecutorService::class.java)
+        synchronized(flushLock)
+        {
+            pendingFlush?.cancel(false)
+            pendingFlush = null
+        }
+        val task = Runnable {
+            try { cm.sendConfig() }
+            catch (t: Throwable) { android.util.Log.w("PluginBridge", "onStop sendConfig failed", t) }
+        }
+        if (exec != null)
+        {
+            try { exec.execute(task); return } catch (_: Throwable) {}
+        }
+        Thread(task, "rl-config-flush").apply { isDaemon = true }.start()
     }
 
     private fun safeGetConfigProxy(pm: PluginManager, plugin: Plugin): Config?
@@ -177,6 +225,7 @@ internal object FavoritesBridge
         {
             if (current.isEmpty()) cm.unsetConfiguration(GROUP, KEY)
             else cm.setConfiguration(GROUP, KEY, current.sorted().joinToString(","))
+            PluginBridge.flushConfigDebounced()
         }
         catch (t: Throwable) { /* host logs */ }
     }

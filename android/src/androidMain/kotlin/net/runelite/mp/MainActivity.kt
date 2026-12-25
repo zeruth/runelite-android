@@ -72,6 +72,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        // Android processes can be swiped away or killed in the background without
+        // firing desktop ClientShutdown; flush dirty ConfigManager edits (e.g. Default
+        // World, lastWorld, plugin settings) before the activity leaves the foreground.
+        net.runelite.mp.ui.bridge.PluginBridge.flushConfigNow()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         // A recreated activity installs its own handler in onCreate; only clear ours.
         if (net.runelite.awt.impl.AndroidAudioBridge.getRecordPermission() === recordPermission) {
