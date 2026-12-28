@@ -189,6 +189,11 @@ private fun GameViewport(modifier: Modifier = Modifier) {
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val mouse = remember { MouseBridge() }
     val focusManager = LocalFocusManager.current
+    fun clearSidebarFocus() {
+        if (!net.runelite.mp.ui.bridge.SoftKeyboardController.ownsInputFocus()) {
+            focusManager.clearFocus(force = false)
+        }
+    }
     // Canvas rect in window-space; null until the first frame after the AWT Canvas attaches
     // to a Window. The Compose SurfaceView host re-maps this through ContentScale.Fit each
     // recomposition to track resizes and the canvas being moved around inside the frame.
@@ -376,7 +381,7 @@ private fun GameViewport(modifier: Modifier = Modifier) {
                                 // Clear any focused Compose text field (e.g. sidebar search) so
                                 // hardware keys like ESC return to the game instead of being
                                 // swallowed by editorWantsKeys().
-                                focusManager.clearFocus(force = false)
+                                clearSidebarFocus()
                                 dispatchMove(change.position, boxSize)
                             }
                             PointerEventType.Move, PointerEventType.Enter -> {
@@ -634,7 +639,7 @@ private fun GameViewport(modifier: Modifier = Modifier) {
                     override fun onMouseInput(id: Int, button: Int, modifiers: Int, x: Float, y: Float,
                                               time: Long, device: Int, canceled: Boolean) {
                         if (id == java.awt.event.MouseEvent.MOUSE_PRESSED) {
-                            focusManager.clearFocus(force = false)
+                            clearSidebarFocus()
                         }
                         mouse.button(id, button, Offset(x, y), IntSize(width, height), canceled)
                     }
