@@ -25,6 +25,9 @@ object SoftKeyboardController {
     val isKeyboardVisible = mutableStateOf(false)
     private var attachedViewRef: WeakReference<KeyboardInputView>? = null
 
+    fun ownsInputFocus(): Boolean =
+        attachedViewRef?.get()?.let { it.isSessionOpen && it.isFocused } == true
+
     var isPasswordProtectedInput = true
         private set
 
@@ -238,6 +241,17 @@ class KeyboardInputView @JvmOverloads constructor(
 
             override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
                 return edit { super.setComposingText(text ?: "", newCursorPosition) }
+            }
+
+            @androidx.annotation.RequiresApi(34)
+            override fun replaceText(
+                start: Int, end: Int, text: CharSequence, newCursorPosition: Int,
+                textAttribute: android.view.inputmethod.TextAttribute?
+            ): Boolean {
+                if (!active()) return false
+                val accepted = edit { super.replaceText(start, end, text, newCursorPosition, textAttribute) }
+                if (accepted && ('\n' in text || '\r' in text)) endSession()
+                return accepted
             }
 
             override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
