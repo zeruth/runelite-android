@@ -73,6 +73,12 @@ import android.opengl.GLES20;
 import android.opengl.GLES30;
 import android.util.Log;
 import com.google.inject.Provides;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.Image;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -100,6 +106,7 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.ui.DrawManager;
 import rs117.hd.vulkan.Vk;
 import rs117.hd.vulkan.VkNative;
 
@@ -186,6 +193,7 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 	@Inject private GpuGlesPluginConfig config;
 	@Inject private TextureManager textureManager;
 	@Inject private RegionManager regionManager;
+	@Inject private DrawManager drawManager;
 	@Inject private net.runelite.client.callback.RenderCallbackManager renderCallbackManager;
 
 	private boolean glInitted;
@@ -1503,10 +1511,29 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 
 		drawUi(overlayColor, canvasWidth, canvasHeight, sceneMode);
 
+		if (!Gfx.vulkan)
+		{
+			// Read back before eglSwapBuffers: GLES does not preserve backbuffer contents
+			// after swap. Zero overhead on frames with no pending DrawManager listeners.
+			final int scW = canvasWidth;
+			final int scH = canvasHeight;
+			drawManager.processDrawComplete(() -> screenshotGles(scW, scH));
+		}
+
 		if (!Gfx.swapBuffers())
 		{
 			Log.e(TAG, "Vulkan device lost; restarting the GPU plugin");
 			clientThread.invokeLater(this::restartRenderer);
+			return;
+		}
+
+		if (Gfx.vulkan)
+		{
+			final int scOverlay = overlayColor;
+			final int scW = canvasWidth;
+			final int scH = canvasHeight;
+			final int scMode = sceneMode == SCENE_DEFAULT_FB ? SCENE_NONE : sceneMode;
+			drawManager.processDrawComplete(() -> screenshotVulkan(scOverlay, scW, scH, scMode));
 		}
 	}
 
@@ -2747,6 +2774,12 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		int viewW = GlesHost.get().getWidth();
 		int viewH = GlesHost.get().getHeight();
 		if (viewW <= 0 || viewH <= 0) { viewW = canvasWidth; viewH = canvasHeight; }
+		drawUiToTarget(overlayColor, canvasWidth, canvasHeight, sceneMode, viewW, viewH);
+	}
+
+	private void drawUiToTarget(int overlayColor, int canvasWidth, int canvasHeight, int sceneMode,
+		int viewW, int viewH)
+	{
 		glViewport(0, 0, viewW, viewH);
 
 		// Blending is only needed for the fallback where the scene is already sitting in the
@@ -2792,5 +2825,123 @@ public class GpuGlesPlugin extends Plugin implements DrawCallbacks
 		glUseProgram(0);
 
 		glDisable(GL_BLEND);
+	}
+
+	private Dimension screenshotTargetSize(int canvasWidth, int canvasHeight)
+	{
+		int width = canvasWidth;
+		int height = canvasHeight;
+		if (client.isStretchedEnabled())
+		{
+			Dimension dim = client.getStretchedDimensions();
+			if (dim != null && dim.width > 0 && dim.height > 0)
+			{
+				width = dim.width;
+				height = dim.height;
+			}
+		}
+		return new Dimension(width, height);
+	}
+
+	private Image screenshotGles(int canvasWidth, int canvasHeight)
+	{
+		int viewW = GlesHost.get().getWidth();
+		int viewH = GlesHost.get().getHeight();
+		if (viewW <= 0 || viewH <= 0)
+		{
+			return null;
+		}
+
+		ByteBuffer buffer = ByteBuffer.allocateDirect(viewW * viewH * 4).order(ByteOrder.nativeOrder());
+		GLES20.glPixelStorei(GLES20.GL_PACK_ALIGNMENT, 1);
+		GLES20.glReadPixels(0, 0, viewW, viewH, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer);
+
+		BufferedImage raw = rgbaBottomUpToRgbImage(buffer, viewW, viewH);
+		Dimension target = screenshotTargetSize(canvasWidth, canvasHeight);
+		if (target.width <= 0 || target.height <= 0 || (target.width == viewW && target.height == viewH))
+		{
+			return raw;
+		}
+		// Match the AWT canvas/stretched dimensions so ImageCapture.addClientFrame()
+		// does not crop a high-DPI SurfaceView capture to the logical frame rect.
+		BufferedImage scaled = new BufferedImage(target.width, target.height, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = scaled.createGraphics();
+		try
+		{
+			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+			g.drawImage(raw, 0, 0, target.width, target.height, null);
+		}
+		finally
+		{
+			g.dispose();
+		}
+		return scaled;
+	}
+
+	private Image screenshotVulkan(int overlayColor, int canvasWidth, int canvasHeight, int sceneMode)
+	{
+		Dimension target = screenshotTargetSize(canvasWidth, canvasHeight);
+		int width = target.width;
+		int height = target.height;
+		if (width <= 0 || height <= 0)
+		{
+			return null;
+		}
+
+		int targetImg = Vk.imageCreate(VkNative.IMG_2D, GLES30.GL_RGBA8, width, height, 1, 1, 1,
+			VkNative.IMG_COLOR_ATTACHMENT | VkNative.IMG_SAMPLED);
+		if (targetImg == 0)
+		{
+			return null;
+		}
+		int fb = Vk.framebufferCreate(targetImg, 0, 0, 0);
+		if (fb == 0)
+		{
+			Vk.imageDestroy(targetImg);
+			return null;
+		}
+		try
+		{
+			Gfx.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fb);
+			Gfx.glClearColor(0f, 0f, 0f, 1f);
+			Gfx.glClear(GL_COLOR_BUFFER_BIT);
+			drawUiToTarget(overlayColor, canvasWidth, canvasHeight, sceneMode, width, height);
+			Gfx.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+
+			ByteBuffer buffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder());
+			boolean ok = Vk.imageRead(targetImg, buffer);
+			Gfx.resetVulkanBindings();
+			if (!ok)
+			{
+				return null;
+			}
+			return rgbaBottomUpToRgbImage(buffer, width, height);
+		}
+		finally
+		{
+			Gfx.resetVulkanBindings();
+			Vk.framebufferDestroy(fb);
+			Vk.imageDestroy(targetImg);
+		}
+	}
+
+	private static BufferedImage rgbaBottomUpToRgbImage(ByteBuffer buffer, int width, int height)
+	{
+		BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+		int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+		buffer.rewind();
+		for (int y = 0; y < height; ++y)
+		{
+			int rowOffset = (height - 1 - y) * width;
+			for (int x = 0; x < width; ++x)
+			{
+				int r = buffer.get() & 0xff;
+				int g = buffer.get() & 0xff;
+				int b = buffer.get() & 0xff;
+				buffer.get(); // alpha
+				pixels[rowOffset + x] = (r << 16) | (g << 8) | b;
+			}
+		}
+		return image;
 	}
 }

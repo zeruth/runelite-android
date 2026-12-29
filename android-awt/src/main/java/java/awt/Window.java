@@ -662,8 +662,14 @@ public class Window extends Container implements javax.accessibility.Accessible 
         return true;
     }
 
-    public boolean isActive() { return KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() == this; }
-    public boolean isFocused() { return KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusedWindow() == this; }
+    public boolean isActive() {
+        KeyboardFocusManager kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+        return kfm.isHostWindowFocused() && kfm.getActiveWindow() == this;
+    }
+    public boolean isFocused() {
+        KeyboardFocusManager kfm = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+        return kfm.isHostWindowFocused() && kfm.getFocusedWindow() == this;
+    }
 
     public void setIconImage(Image image) {
         iconImages.clear();

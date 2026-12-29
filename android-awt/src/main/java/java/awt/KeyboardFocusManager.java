@@ -615,6 +615,67 @@ public abstract class KeyboardFocusManager implements KeyEventDispatcher, KeyEve
         if (window != null && (window == subtree || isOwnedBy(window, subtree))) changeWindows(window, null, null, null);
     }
 
+    private volatile boolean hostWindowFocused = true;
+    private java.lang.ref.WeakReference<Component> hostBlurredOwner;
+    private java.lang.ref.WeakReference<Window> hostBlurredWindow;
+
+    /** Android host seam: whether the enclosing Android Activity window currently holds focus. */
+    public boolean isHostWindowFocused() {
+        return hostWindowFocused;
+    }
+
+    /**
+     * Android host seam: mirrors the Activity's window focus onto AWT's focused window and focus
+     * owner so {@link Window#isFocused()} accurately reflects split-screen blur and backgrounding,
+     * and restores focus when the Activity regains focus. Must be called on the EDT.
+     */
+    public void setHostWindowFocused(boolean focused) {
+        hostWindowFocused = focused;
+        if (!focused) {
+            Component oldOwner = focusOwner;
+            Window oldWindow = focusedWindow;
+            if (oldOwner != null) hostBlurredOwner = new java.lang.ref.WeakReference<Component>(oldOwner);
+            if (oldWindow != null) hostBlurredWindow = new java.lang.ref.WeakReference<Window>(oldWindow);
+            if (oldOwner != null) {
+                changeFocus(null, FocusEvent.Cause.ACTIVATION, true);
+            }
+            if (focusedWindow != null) {
+                changeWindows(focusedWindow, null, oldOwner, null);
+            }
+            return;
+        }
+        Component restoreOwner = hostBlurredOwner != null ? hostBlurredOwner.get() : null;
+        Window restoreWindow = hostBlurredWindow != null ? hostBlurredWindow.get() : null;
+        hostBlurredOwner = null;
+        hostBlurredWindow = null;
+        if (focusedWindow != null) return;
+        if (restoreOwner != null) {
+            if (windowOf(restoreOwner) == null && restoreWindow != null
+                    && restoreWindow.isVisible() && restoreWindow.isFocusableWindow()) {
+                changeWindows(null, restoreWindow, null, restoreOwner);
+            }
+            if (requestFocus(restoreOwner, FocusEvent.Cause.ACTIVATION, false)) {
+                return;
+            }
+        }
+        if (restoreWindow != null && restoreWindow.isVisible() && restoreWindow.isFocusableWindow()) {
+            Component recent = getMostRecentFocusOwner(restoreWindow);
+            if (recent != null && requestFocus(recent, FocusEvent.Cause.ACTIVATION, false)) {
+                return;
+            }
+            requestFocus(restoreWindow, FocusEvent.Cause.ACTIVATION, false);
+            return;
+        }
+        Canvas canvas = Canvas.latest();
+        if (canvas != null && requestFocus(canvas, FocusEvent.Cause.ACTIVATION, false)) {
+            return;
+        }
+        Window primary = Window.primaryFrame();
+        if (primary != null && primary.isVisible() && primary.isFocusableWindow()) {
+            requestFocus(primary, FocusEvent.Cause.ACTIVATION, false);
+        }
+    }
+
     private static boolean isOwnedBy(Window window, Component subtree) {
         for (Window w = window.getOwner(); w != null; w = w.getOwner()) if (w == subtree) return true;
         return false;

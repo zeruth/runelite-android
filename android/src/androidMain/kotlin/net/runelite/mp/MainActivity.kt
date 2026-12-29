@@ -72,7 +72,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var lostWindowFocus = false
+
+    override fun onRestart() {
+        super.onRestart()
+        net.runelite.mp.ui.WindowImpl.showSidebar()
+    }
+
     override fun onStop() {
+        java.awt.EventQueue.invokeLater {
+            java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().setHostWindowFocused(false)
+        }
         // Android processes can be swiped away or killed in the background without
         // firing desktop ClientShutdown; flush dirty ConfigManager edits (e.g. Default
         // World, lastWorld, plugin settings) before the activity leaves the foreground.
@@ -96,6 +106,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         net.runelite.client.plugins.mobile.ClickHaptics.attach(this)
+        net.runelite.client.plugins.mobile.ScreenshotGallery.attach(this)
         val displayPrefs = getSharedPreferences("mobile-display", MODE_PRIVATE)
         fun applyPortrait(portrait: Boolean) {
             val orientation = if (portrait) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -191,7 +202,16 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         net.runelite.mp.ui.bridge.ModifierState.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
+        java.awt.EventQueue.invokeLater {
+            java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().setHostWindowFocused(hasFocus)
+        }
+        if (!hasFocus) {
+            lostWindowFocus = true
+        } else {
+            if (lostWindowFocus) {
+                lostWindowFocus = false
+                net.runelite.mp.ui.WindowImpl.showSidebar()
+            }
             hideSystemUI()
         }
     }

@@ -74,7 +74,7 @@ internal class SwingDesktop(activity: ComponentActivity) : AutoCloseable {
             TrayIcon.MessageType.ERROR -> CHANNEL_ERROR to android.R.drawable.stat_notify_error
             TrayIcon.MessageType.WARNING -> CHANNEL_WARNING to android.R.drawable.stat_sys_warning
             TrayIcon.MessageType.INFO -> CHANNEL_INFO to android.R.drawable.ic_dialog_info
-            else -> CHANNEL_NONE to android.R.drawable.stat_notify_more
+            else -> CHANNEL_ALERTS to android.R.drawable.stat_notify_more
         }
         val builder = Notification.Builder(context, channel)
             .setSmallIcon(icon)
@@ -90,11 +90,18 @@ internal class SwingDesktop(activity: ComponentActivity) : AutoCloseable {
     }
 
     init {
+        activeInstance = this
+        // Replace the legacy IMPORTANCE_LOW "awt-tray-none" channel (Android ignores
+        // importance upgrades on existing channel IDs) so RuneLite's default NONE-type
+        // alerts (Idle Notifier, etc.) show heads-up banners and vibrate when unfocused.
+        notifications.deleteNotificationChannel(LEGACY_CHANNEL_NONE)
         notifications.createNotificationChannels(listOf(
             NotificationChannel(CHANNEL_ERROR, "Errors", NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CHANNEL_WARNING, "Warnings", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(CHANNEL_INFO, "Information", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(CHANNEL_NONE, "Messages", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_ALERTS, "Game alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+            },
         ))
         Desktop.setBridge(desktop)
         TrayIcon.setMessageBridge(tray)
@@ -123,17 +130,26 @@ internal class SwingDesktop(activity: ComponentActivity) : AutoCloseable {
     }
 
     override fun close() {
+        if (activeInstance === this) activeInstance = null
         Desktop.clearBridge(desktop)
         TrayIcon.clearMessageBridge(tray)
     }
 
-    private companion object {
-        const val EXTRA_CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
-        const val CHANNEL_ERROR = "awt-tray-error"
-        const val CHANNEL_WARNING = "awt-tray-warning"
-        const val CHANNEL_INFO = "awt-tray-info"
-        const val CHANNEL_NONE = "awt-tray-none"
+    companion object {
+        @Volatile private var activeInstance: SwingDesktop? = null
+
+        @JvmStatic
+        fun postNotification(caption: String?, text: String?, type: TrayIcon.MessageType?) {
+            activeInstance?.tray?.displayMessage(caption, text, type ?: TrayIcon.MessageType.NONE)
+        }
+
+        private const val EXTRA_CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION"
+        private const val CHANNEL_ERROR = "awt-tray-error"
+        private const val CHANNEL_WARNING = "awt-tray-warning"
+        private const val CHANNEL_INFO = "awt-tray-info"
+        private const val LEGACY_CHANNEL_NONE = "awt-tray-none"
+        private const val CHANNEL_ALERTS = "runelite-alerts"
         // Clear of the login service's foreground notification id.
-        const val TRAY_ID_BASE = 0x7A00
+        private const val TRAY_ID_BASE = 0x7A00
     }
 }

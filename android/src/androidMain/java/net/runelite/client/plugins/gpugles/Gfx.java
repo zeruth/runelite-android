@@ -254,6 +254,15 @@ final class Gfx
 		}
 	}
 
+	/** Reset cached pass/binding state after a raw Vk call that resets native state (e.g. Vk.imageRead). */
+	static void resetVulkanBindings()
+	{
+		if (!vulkan) return;
+		endPass();
+		framebuffer = 0;
+		java.util.Arrays.fill(emittedUnitImages, -1);
+	}
+
 	static void glClearColor(float r, float g, float b, float a)
 	{
 		if (!vulkan) { GLES20.glClearColor(r, g, b, a); return; }

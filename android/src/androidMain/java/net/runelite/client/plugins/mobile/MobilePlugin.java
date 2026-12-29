@@ -1,18 +1,25 @@
 package net.runelite.client.plugins.mobile;
 
+import net.runelite.mp.ui.WindowImpl;
 import net.runelite.mp.ui.bridge.PinnedKeys;
 import net.runelite.mp.ui.bridge.ModifierState;
+import net.runelite.mp.ui.bridge.SwingDesktop;
 import com.google.inject.Injector;
 import com.google.inject.Provides;
 import javax.inject.Inject;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.Notification;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.config.MobileSettingsEntry;
+import net.runelite.client.ui.ClientUI;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.NotificationFired;
+import net.runelite.client.events.ScreenshotTaken;
 import net.runelite.api.Client;
+import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.BeforeRender;
@@ -37,6 +44,7 @@ public class MobilePlugin extends Plugin
 {
 	@Inject private Client client;
 	@Inject private ClientThread clientThread;
+	@Inject private ClientUI clientUI;
 	@Inject private Injector injector;
 	@Inject private ConfigManager configManager;
 	@Inject private MobileConfig config;
@@ -54,6 +62,7 @@ public class MobilePlugin extends Plugin
 		overlayManager.add(inventoryOverlay);
 		MobileDisplaySettings.setPortrait(config.forceVertical());
 		PinnedKeys.INSTANCE.update(config);
+		WindowImpl.INSTANCE.setSidebarHideButtonEnabled(config.hideSidebarButton());
 	}
 
 	@Override
@@ -61,6 +70,7 @@ public class MobilePlugin extends Plugin
 	{
 		active = false;
 		ModifierState.INSTANCE.reset();
+		WindowImpl.INSTANCE.setSidebarHideButtonEnabled(false);
 		clientThread.invokeLater(() ->
 		{
 			if (!active)
@@ -83,6 +93,44 @@ public class MobilePlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onNotificationFired(NotificationFired event)
+	{
+		if (!active)
+		{
+			return;
+		}
+		if (config.vibrateOnNotification())
+		{
+			ClickHaptics.vibrateNotification(config.feedbackStrength());
+		}
+		// Upstream Notifier treats Android as Linux (trying `notify-send`) and skips TrayIcon
+		// creation under HEADLESS_CHROME, so forward tray notifications directly to SwingDesktop
+		// while respecting RuneLite's tray + sendWhenFocused + focus checks.
+		Notification notification = event.getNotification();
+		if (notification != null && notification.isTray()
+			&& (notification.isSendWhenFocused() || !clientUI.isFocused()))
+		{
+			SwingDesktop.postNotification(buildNotificationTitle(), event.getMessage(), event.getType());
+		}
+	}
+
+	private String buildNotificationTitle()
+	{
+		Player player = client.getLocalPlayer();
+		String name = player != null ? player.getName() : null;
+		return (name != null && !name.isEmpty()) ? ("RuneLite - " + name) : "RuneLite";
+	}
+
+	@Subscribe
+	public void onScreenshotTaken(ScreenshotTaken event)
+	{
+		if (active && config.saveScreenshotsToGallery())
+		{
+			ScreenshotGallery.export(event.getPath());
+		}
+	}
+
+	@Subscribe
 	public void onPostClientTick(PostClientTick event)
 	{
 		ModifierState.INSTANCE.afterClientTick(client);
@@ -101,6 +149,7 @@ public class MobilePlugin extends Plugin
 		{
 			MobileDisplaySettings.setPortrait(config.forceVertical());
 			PinnedKeys.INSTANCE.update(config);
+			WindowImpl.INSTANCE.setSidebarHideButtonEnabled(config.hideSidebarButton());
 		}
 	}
 
