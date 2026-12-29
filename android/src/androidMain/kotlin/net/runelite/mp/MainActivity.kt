@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        net.runelite.client.plugins.mobile.ClickHaptics.attach(this)
         val displayPrefs = getSharedPreferences("mobile-display", MODE_PRIVATE)
         fun applyPortrait(portrait: Boolean) {
             val orientation = if (portrait) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
