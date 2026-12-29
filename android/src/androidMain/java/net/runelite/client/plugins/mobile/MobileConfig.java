@@ -42,6 +42,30 @@ public interface MobileConfig extends Config
 	default int movableTabsScale() { return 100; }
 
 
+	@ConfigSection(name = "Haptic feedback", description = "Vibrate on game actions", position = 2)
+	String haptics = "haptics";
+
+	@ConfigItem(keyName = "redClicks", name = "Red clicks", section = haptics, position = 0,
+		description = "Vibrate when interacting with NPCs, players, objects or ground items.")
+	default boolean redClicks() { return false; }
+
+	@ConfigItem(keyName = "yellowClicks", name = "Yellow clicks", section = haptics, position = 1,
+		description = "Vibrate when selecting Walk here.")
+	default boolean yellowClicks() { return false; }
+
+	enum FeedbackStrength
+	{
+		LIGHT("Light"), MEDIUM("Medium"), STRONG("Strong");
+
+		private final String label;
+		FeedbackStrength(String label) { this.label = label; }
+		@Override public String toString() { return label; }
+	}
+
+	@ConfigItem(keyName = "feedbackStrength", name = "Feedback strength", section = haptics, position = 2,
+		description = "Choose a system haptic effect. Strength varies by device.")
+	default FeedbackStrength feedbackStrength() { return FeedbackStrength.MEDIUM; }
+
 	@ConfigSection(name = "Pinned keys", description = "Keys shown on the mobile toolbar", position = 3)
 	String pinnedKeys = "pinnedKeys";
 

@@ -14,6 +14,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.api.Client;
 import net.runelite.api.ScriptID;
+import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.FocusChanged;
 import net.runelite.api.events.PostClientTick;
@@ -70,6 +71,15 @@ public class MobilePlugin extends Plugin
 		overlayManager.remove(inventoryOverlay);
 		MobileInventoryOverlay.clear();
 		MobileDisplaySettings.setPortrait(false);
+	}
+
+	@Subscribe(priority = -1000)
+	public void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		if (active && !event.isConsumed() && ClickHaptics.enabled(event.getMenuAction(), config))
+		{
+			ClickHaptics.perform(config.feedbackStrength());
+		}
 	}
 
 	@Subscribe
