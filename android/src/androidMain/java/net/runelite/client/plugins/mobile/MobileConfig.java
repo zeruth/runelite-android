@@ -26,6 +26,28 @@ public interface MobileConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(
+		keyName = "saveScreenshotsToGallery",
+		name = "Save screenshots to Gallery",
+		description = "Also copy RuneLite screenshots to your device's Pictures/RuneLite album so they appear in Photos/Gallery.",
+		position = 4
+	)
+	default boolean saveScreenshotsToGallery()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "hideSidebarButton",
+		name = "Hide sidebar button",
+		description = "Show a caret button at the top of the sidebar to hide it completely. Switch away from the app and back to bring it back.",
+		position = 5
+	)
+	default boolean hideSidebarButton()
+	{
+		return false;
+	}
+
 	@ConfigItem(keyName = "inventoryScale", name = "Inventory scale", description = "Saved pinch size", hidden = true)
 	default int inventoryScale() { return 100; }
 
@@ -65,6 +87,10 @@ public interface MobileConfig extends Config
 	@ConfigItem(keyName = "feedbackStrength", name = "Feedback strength", section = haptics, position = 2,
 		description = "Choose a system haptic effect. Strength varies by device.")
 	default FeedbackStrength feedbackStrength() { return FeedbackStrength.MEDIUM; }
+
+	@ConfigItem(keyName = "vibrateOnNotification", name = "Vibrate on notifications", section = haptics, position = 3,
+		description = "Vibrate when RuneLite fires a notification (e.g. idle, tree fell, low HP/prayer).")
+	default boolean vibrateOnNotification() { return false; }
 
 	@ConfigSection(name = "Pinned keys", description = "Keys shown on the mobile toolbar", position = 3)
 	String pinnedKeys = "pinnedKeys";

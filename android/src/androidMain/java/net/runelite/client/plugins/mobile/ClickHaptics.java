@@ -1,19 +1,34 @@
 package net.runelite.client.plugins.mobile;
 
 import android.app.Activity;
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.os.Build;
+import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import java.lang.ref.WeakReference;
+import java.util.concurrent.atomic.AtomicLong;
 import net.runelite.api.MenuAction;
 
 public final class ClickHaptics
 {
+	private static final String TAG = "ClickHaptics";
+	private static final long NOTIFICATION_DEBOUNCE_MS = 500L;
 	private static volatile WeakReference<Activity> host = new WeakReference<>(null);
+	private static volatile Context appContext;
+	private static final AtomicLong lastNotificationMs = new AtomicLong(0L);
 
 	private ClickHaptics() {}
 
 	public static void attach(Activity activity)
 	{
 		host = new WeakReference<>(activity);
+		appContext = activity.getApplicationContext();
 	}
 
 	// RuneLite exposes the click sprites but not the active cross colour.
@@ -90,5 +105,81 @@ public final class ClickHaptics
 			}
 			activity.getWindow().getDecorView().performHapticFeedback(effect);
 		});
+	}
+
+	@SuppressWarnings("deprecation")
+	static void vibrateNotification(MobileConfig.FeedbackStrength strength)
+	{
+		Context ctx = appContext;
+		if (ctx == null)
+		{
+			Activity activity = host.get();
+			if (activity != null)
+			{
+				ctx = activity.getApplicationContext();
+			}
+		}
+		if (ctx == null) return;
+
+		long now = SystemClock.uptimeMillis();
+		long prev = lastNotificationMs.get();
+		if (now - prev < NOTIFICATION_DEBOUNCE_MS) return;
+		if (!lastNotificationMs.compareAndSet(prev, now)) return;
+
+		try
+		{
+			Vibrator vibrator;
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+			{
+				VibratorManager manager = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+				vibrator = manager != null ? manager.getDefaultVibrator() : null;
+			}
+			else
+			{
+				vibrator = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+			}
+			if (vibrator == null || !vibrator.hasVibrator()) return;
+
+			long[] timings;
+			int amplitude;
+			switch (strength)
+			{
+				case LIGHT:
+					timings = new long[]{0, 70, 60, 70};
+					amplitude = 90;
+					break;
+				case STRONG:
+					timings = new long[]{0, 200, 100, 200};
+					amplitude = 255;
+					break;
+				default:
+					timings = new long[]{0, 120, 80, 120};
+					amplitude = 170;
+					break;
+			}
+
+			int amp = vibrator.hasAmplitudeControl() ? amplitude : VibrationEffect.DEFAULT_AMPLITUDE;
+			VibrationEffect effect = VibrationEffect.createWaveform(timings, new int[]{0, amp, 0, amp}, -1);
+
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+			{
+				VibrationAttributes attrs = new VibrationAttributes.Builder()
+					.setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+					.build();
+				vibrator.vibrate(effect, attrs);
+			}
+			else
+			{
+				AudioAttributes attrs = new AudioAttributes.Builder()
+					.setUsage(AudioAttributes.USAGE_NOTIFICATION)
+					.setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+					.build();
+				vibrator.vibrate(effect, attrs);
+			}
+		}
+		catch (Throwable t)
+		{
+			Log.w(TAG, "Notification vibration failed", t);
+		}
 	}
 }

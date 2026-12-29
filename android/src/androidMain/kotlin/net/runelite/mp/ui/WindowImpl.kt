@@ -54,12 +54,43 @@ object WindowImpl
      *  icon to reveal one. Avoids slamming the plugin list on top of every fresh boot. */
     private val selectedKey = mutableStateOf<String?>(null)
     private val configTarget = mutableStateOf<PluginRow?>(null)
+    internal val sidebarHideButtonEnabled = mutableStateOf(false)
+    internal val sidebarHidden = mutableStateOf(false)
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    fun setSidebarHideButtonEnabled(enabled: Boolean)
+    {
+        mainHandler.post {
+            sidebarHideButtonEnabled.value = enabled
+            if (!enabled) sidebarHidden.value = false
+        }
+    }
+
+    fun hideSidebar()
+    {
+        configTarget.value = null
+        selectedKey.value = null
+        sidebarHidden.value = true
+    }
+
+    fun showSidebar()
+    {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+        {
+            sidebarHidden.value = false
+        }
+        else
+        {
+            mainHandler.post { sidebarHidden.value = false }
+        }
+    }
 
     /**
      * Open a panel by its RuneLite navigation tooltip, including ClientUI.openPanel calls.
      */
     fun showPanel(key: String)
     {
+        sidebarHidden.value = false
         selectedKey.value = key
         if (key != NAV_KEY_PLUGINS) configTarget.value = null
     }
@@ -101,7 +132,7 @@ object WindowImpl
                 // configures it instead (WatchLink / WatchConfigServer).
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val isWatch = remember { net.runelite.mp.update.UpdateGate.isWatch(context) }
-                if (bootComplete.value && !isWatch)
+                if (bootComplete.value && !isWatch && !sidebarHidden.value)
                 {
                     RuneLiteMenuTheme {
                         // Reserve a content column for the selected plugin panel.
@@ -116,6 +147,8 @@ object WindowImpl
                         NavIconStrip(
                             width = ICON_WIDTH,
                             selected = selectedKey.value,
+                            showHideButton = sidebarHideButtonEnabled.value,
+                            onHideSidebar = { hideSidebar() },
                             onSelect = { key ->
                                 selectedKey.value = key
                                 if (key != NAV_KEY_PLUGINS) configTarget.value = null

@@ -65,11 +65,17 @@ internal const val NAV_KEY_PLUGINS = "__compose__plugins"
 internal fun NavIconStrip(
     width: androidx.compose.ui.unit.Dp,
     selected: String?,
+    showHideButton: Boolean = false,
+    onHideSidebar: () -> Unit = {},
     onSelect: (String?) -> Unit,
 )
 {
     val pluginsIcon = remember {
         NavBarBridge::class.java.getResourceAsStream("/net/runelite/client/plugins/config/config_icon.png")
+            ?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+    }
+    val hideSidebarIcon = remember {
+        NavBarBridge::class.java.getResourceAsStream("/net/runelite/client/ui/open_rs.png")
             ?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
     }
     val entries = remember { mutableStateListOf<NavEntry>() }
@@ -102,6 +108,17 @@ internal fun NavIconStrip(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(4.dp))
+            if (showHideButton)
+            {
+                IconButton(
+                    label = ">",
+                    tooltip = "Hide sidebar",
+                    active = false,
+                    iconBitmap = hideSidebarIcon,
+                    onClick = onHideSidebar,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
             // Our built-in Plugins icon — always at the top. Re-tapping the active icon
             // collapses the panel (state → null) so the user can reclaim the screen
             // without losing context.
