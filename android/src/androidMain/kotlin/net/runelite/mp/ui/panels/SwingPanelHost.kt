@@ -224,6 +224,7 @@ internal class SwingPanelView(context: Context, private val panelKey: String, pr
                                 val dirty = component !== paintedRoot || resized || !component.isValid() ||
                                     requested != null
                                 if (!dirty && !active) return@invokeLater
+                                applyRuneLiteButtonChrome(component)
                                 if (!component.isValid()) component.validate()
                                 // Everything past here repaints the whole raster (fillRect + hostPaint of
                                 // the root), which covers what the layout pass asked for; requests raised
@@ -1355,6 +1356,54 @@ internal class SwingPanelView(context: Context, private val panelKey: String, pr
         }
         /** Desktop sidebar width (PluginPanel.PANEL_WIDTH + scrollbar), i.e. 100% scale. */
         const val BASE_LOGICAL_WIDTH = 240
+        private const val STYLED_BUTTON_KEY = "runelite.mp.buttonChromeStyled"
+
+        /**
+         * Matches desktop RuneLiteLAF button styling while Android Swing uses BasicButtonUI:
+         * - Buttons marked `FlatLaf.styleClass=iconButton` (via `SwingUtil.removeButtonDecorations`)
+         *   become borderless transparent icon buttons with `legacyIconButton` insets when requested.
+         * - Standard `JButton` / `JToggleButton` controls still carrying BasicLookAndFeel's 3D bevel
+         *   `UIResource` border get RuneLite's flat dark `CONTROL_COLOR` + 1px `BORDER_COLOR` chrome.
+         */
+        fun applyRuneLiteButtonChrome(root: Component) {
+            if (root is JButton || (root is JToggleButton && root !is JCheckBox && root !is JRadioButton)) {
+                val btn = root as AbstractButton
+                if (btn.getClientProperty(STYLED_BUTTON_KEY) != true) {
+                    btn.putClientProperty(STYLED_BUTTON_KEY, true)
+                    val styleClass = btn.getClientProperty("FlatLaf.styleClass") as? String
+                    if (styleClass != null && styleClass.contains("iconButton")) {
+                        btn.isContentAreaFilled = false
+                        btn.isOpaque = false
+                        btn.isBorderPainted = false
+                        if (btn.border == null || btn.border is javax.swing.plaf.UIResource) {
+                            btn.border = if (styleClass.contains("legacyIconButton")) {
+                                BorderFactory.createEmptyBorder(3, 10, 3, 10)
+                            } else {
+                                BorderFactory.createEmptyBorder(2, 4, 2, 4)
+                            }
+                        }
+                    } else {
+                        if (btn.border is javax.swing.plaf.UIResource) {
+                            btn.border = BorderFactory.createCompoundBorder(
+                                BorderFactory.createLineBorder(net.runelite.client.ui.ColorScheme.BORDER_COLOR, 1),
+                                BorderFactory.createEmptyBorder(4, 10, 4, 10),
+                            )
+                        }
+                        if (btn.background == null || btn.background is javax.swing.plaf.UIResource) {
+                            btn.background = net.runelite.client.ui.ColorScheme.CONTROL_COLOR
+                        }
+                        if (btn.foreground == null || btn.foreground is javax.swing.plaf.UIResource) {
+                            btn.foreground = java.awt.Color.WHITE
+                        }
+                    }
+                }
+            }
+            if (root is Container) {
+                for (i in 0 until root.componentCount) {
+                    applyRuneLiteButtonChrome(root.getComponent(i))
+                }
+            }
+        }
 
         @Volatile private var configManager: ConfigManager? = null
 
