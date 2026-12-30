@@ -188,6 +188,30 @@ internal object PluginBridge
         Thread(task, "rl-config-flush").apply { isDaemon = true }.start()
     }
 
+    /**
+     * Synchronously flush dirty [ConfigManager] edits to disk and push cloud-synced profiles.
+     * Call from a background thread (e.g. `Dispatchers.IO`); returns true on success.
+     */
+    fun syncConfigNow(): Boolean
+    {
+        val cm = RuneLiteAccess.instance(ConfigManager::class.java) ?: return false
+        synchronized(flushLock)
+        {
+            pendingFlush?.cancel(false)
+            pendingFlush = null
+        }
+        return try
+        {
+            cm.sendConfig()
+            true
+        }
+        catch (t: Throwable)
+        {
+            android.util.Log.w("PluginBridge", "manual sendConfig failed", t)
+            false
+        }
+    }
+
     private fun safeGetConfigProxy(pm: PluginManager, plugin: Plugin): Config?
     {
         return try { pm.getPluginConfigProxy(plugin) } catch (t: Throwable) { null }

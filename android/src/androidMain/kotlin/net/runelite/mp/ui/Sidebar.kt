@@ -377,7 +377,74 @@ private fun ProfilesTab()
         EmptyState("Profiles are managed on the watch itself.")
         return
     }
-    net.runelite.mp.ui.panels.PluginPanelHost(net.runelite.mp.ui.bridge.NavBarBridge.PROFILES_PANEL_KEY)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var syncStatus by remember { mutableStateOf<String?>(null) }
+    var syncing by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxSize())
+    {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(RlPalette.DarkGray)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(RlPalette.DarkerGray)
+                    .border(1.dp, RlPalette.SurfaceBorder, RoundedCornerShape(4.dp))
+                    .clickable { net.runelite.mp.storage.RuneLiteDocumentsProvider.openDataFolder(context) }
+                    .padding(horizontal = 6.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    ".runelite folder ↗",
+                    color = RlPalette.Accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(RlPalette.DarkerGray)
+                    .border(1.dp, RlPalette.SurfaceBorder, RoundedCornerShape(4.dp))
+                    .clickable(enabled = !syncing) {
+                        syncing = true
+                        syncStatus = "Syncing…"
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { PluginBridge.syncConfigNow() }
+                            syncStatus = if (ok) "Synced ✓" else "Sync failed"
+                            syncing = false
+                            delay(2500L)
+                            syncStatus = null
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    syncStatus ?: "Sync now",
+                    color = if (syncStatus == "Synced ✓") Color(0xFF81C784) else RlPalette.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(RlPalette.SurfaceBorder))
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            net.runelite.mp.ui.panels.PluginPanelHost(net.runelite.mp.ui.bridge.NavBarBridge.PROFILES_PANEL_KEY)
+        }
+    }
 }
 @Composable
 private fun ExternalTab()
