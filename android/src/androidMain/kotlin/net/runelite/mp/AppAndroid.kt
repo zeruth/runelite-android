@@ -739,7 +739,7 @@ private fun ComposeSplash() {
     // An update the user started keeps the splash up; an ignored prompt left with boot.
     if (bootDone && update == UpdateState.None) return
 
-    // Watch auto-update: no card, the splash's own text and bar carry it until boot.
+    // Auto-update: no card, the splash's own text, bar, and cancel button carry it until boot.
     val autoUpdating = gate.autoUpdate && !gate.bootStarted && update != UpdateState.None
     val shownAction = if (!autoUpdating) actionText else when (update) {
         is UpdateState.Downloading -> "Updating to ${update.release.tag}…"
@@ -747,7 +747,9 @@ private fun ComposeSplash() {
         else -> actionText
     }
     val shownProgress = if (autoUpdating && update is UpdateState.Downloading) update.progress else progress
-    val shownProgressText = if (autoUpdating) null else progressText
+    val shownProgressText = if (autoUpdating) {
+        if (update is UpdateState.Downloading && update.progress >= 0f) "${(update.progress * 100).toInt()}%" else null
+    } else progressText
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(DarkerGray),
@@ -757,15 +759,20 @@ private fun ComposeSplash() {
         // game runs landscape, where height is the tight axis and a fixed 280.dp logo left
         // no room for the text and bar beneath it — so take a fraction of each axis and
         // use the smaller, which keeps the mark square and always on screen. The update
-        // card needs some of that height, so the logo shrinks while it's showing.
-        val logoShare = if (update == UpdateState.None || gate.autoUpdate) 0.40f else 0.26f
+        // card / cancel button needs some of that height, so the logo shrinks while showing.
+        val watch = remember { net.runelite.mp.update.UpdateGate.isWatch(context) }
+        val logoShare = when {
+            update == UpdateState.None -> 0.40f
+            autoUpdating && watch -> 0.36f
+            autoUpdating -> 0.32f
+            else -> 0.26f
+        }
         val logoSize = minOf(maxWidth * 0.42f, maxHeight * logoShare).coerceAtMost(280.dp)
         val gap = minOf(maxHeight * 0.04f, 28.dp)
 
         // Footer: this build's version and credits. Bottom-left, clear of the Accounts
         // button (bottom-center) and the update card. On a watch it's centered instead, as
         // the round screen clips the corners, and drops the "RuneLite" credit so the line fits.
-        val watch = remember { net.runelite.mp.update.UpdateGate.isWatch(context) }
         Column(
             horizontalAlignment = if (watch) Alignment.CenterHorizontally else Alignment.Start,
             modifier = Modifier
@@ -840,6 +847,19 @@ private fun ComposeSplash() {
                         fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.Center),
                     )
+                }
+            }
+            if (autoUpdating && (update is UpdateState.Downloading || update is UpdateState.Ready)) {
+                Spacer(Modifier.height(gap))
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { gate.cancelUpdate() },
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BrandOrange),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF2B2B2B),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    androidx.compose.material3.Text("Cancel update", color = Color.White, fontSize = 13.sp)
                 }
             }
             val pending = update

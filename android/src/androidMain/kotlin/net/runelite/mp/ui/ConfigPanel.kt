@@ -1,6 +1,7 @@
 package net.runelite.mp.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -142,7 +143,97 @@ internal fun PluginConfigPanel(
                     }
                 }
             }
+            if (form.group == net.runelite.client.plugins.mobile.MobileConfig.GROUP && !WatchLink.configuring)
+            {
+                val isClosed = collapsed["__mobile_data_sync"] ?: false
+                item(key = "sec:__mobile_data_sync") {
+                    SectionHeader("Data & Sync", !isClosed) { collapsed["__mobile_data_sync"] = !isClosed }
+                }
+                if (!isClosed)
+                {
+                    item(key = "__mobile_data_sync_actions") {
+                        MobileDataSyncActions()
+                    }
+                }
+            }
             item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun MobileDataSyncActions()
+{
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var syncStatus by remember { mutableStateOf<String?>(null) }
+    var syncing by remember { mutableStateOf(false) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(RlPalette.DarkerGray)
+                .border(1.dp, RlPalette.SurfaceBorder, RoundedCornerShape(6.dp))
+                .clickable { net.runelite.mp.storage.RuneLiteDocumentsProvider.openDataFolder(context) }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Open .runelite data folder",
+                    color = RlPalette.Accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Back up or restore plugin files in Files",
+                    color = RlPalette.TextSecondary,
+                    fontSize = 10.sp,
+                )
+            }
+            Text("↗", color = RlPalette.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(RlPalette.DarkerGray)
+                .border(1.dp, RlPalette.SurfaceBorder, RoundedCornerShape(6.dp))
+                .clickable(enabled = !syncing) {
+                    syncing = true
+                    syncStatus = "Syncing…"
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { PluginBridge.syncConfigNow() }
+                        syncStatus = if (ok) "Synced ✓" else "Sync failed"
+                        syncing = false
+                        delay(2500L)
+                        syncStatus = null
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    syncStatus ?: "Sync RuneLite config now",
+                    color = if (syncStatus == "Synced ✓") Color(0xFF81C784) else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Save profile to disk and push cloud sync immediately",
+                    color = RlPalette.TextSecondary,
+                    fontSize = 10.sp,
+                )
+            }
         }
     }
 }

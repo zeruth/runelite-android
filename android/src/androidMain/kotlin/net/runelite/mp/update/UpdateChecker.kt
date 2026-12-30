@@ -14,6 +14,8 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 
 /**
  * Self-update against GitHub releases, since we don't ship through the Play Store. CI
@@ -27,6 +29,15 @@ internal object UpdateChecker
     private const val API = "https://api.github.com/repos/$REPO"
     private const val PREFS = "update_checker"
     private const val CONTRIBUTORS_TTL_MS = 24L * 60 * 60 * 1000
+    private val activeDownloadConn = AtomicReference<HttpURLConnection?>(null)
+
+    /** Disconnects any in-flight APK download so a blocking socket read aborts promptly. */
+    fun abortActiveDownload()
+    {
+        activeDownloadConn.getAndSet(null)?.let { conn ->
+            try { conn.disconnect() } catch (_: Throwable) {}
+        }
+    }
 
     /** GitHub login → name shown on the splash, for contributors who'd rather not be a handle. */
     private val DISPLAY_NAMES = mapOf(
@@ -113,14 +124,22 @@ internal object UpdateChecker
     }
 
     /** Downloads [release] into the cache, reporting progress in 0..1 (or -1 when the size is unknown). */
-    fun download(context: Context, release: Release, onProgress: (Float) -> Unit): File
+    fun download(
+        context: Context,
+        release: Release,
+        shouldCancel: () -> Boolean = { false },
+        onProgress: (Float) -> Unit,
+    ): File
     {
+        if (shouldCancel()) throw CancellationException("Update cancelled")
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val target = File(dir, release.apkName)
         val conn = open(release.apkUrl)
+        activeDownloadConn.set(conn)
         try
         {
+            if (shouldCancel()) throw CancellationException("Update cancelled")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: release.apkSize
             conn.inputStream.use { input ->
                 target.outputStream().use { output ->
@@ -129,8 +148,10 @@ internal object UpdateChecker
                     var lastReport = 0L
                     while (true)
                     {
+                        if (shouldCancel()) throw CancellationException("Update cancelled")
                         val n = input.read(buf)
                         if (n < 0) break
+                        if (shouldCancel()) throw CancellationException("Update cancelled")
                         output.write(buf, 0, n)
                         read += n
                         if (read - lastReport > 256 * 1024)
@@ -142,7 +163,23 @@ internal object UpdateChecker
                 }
             }
         }
-        finally { conn.disconnect() }
+        catch (t: Throwable)
+        {
+            target.delete()
+            if (shouldCancel() && t !is CancellationException)
+                throw CancellationException("Update cancelled")
+            throw t
+        }
+        finally
+        {
+            activeDownloadConn.compareAndSet(conn, null)
+            try { conn.disconnect() } catch (_: Throwable) {}
+        }
+        if (shouldCancel())
+        {
+            target.delete()
+            throw CancellationException("Update cancelled")
+        }
         onProgress(1f)
         check(signedLikeUs(context, target)) { "Downloaded update isn't signed with this app's key" }
         return target
@@ -164,7 +201,7 @@ internal object UpdateChecker
      * it installed itself); until then [UpdateInstallReceiver] launches the confirm screen.
      * The result arrives at that receiver; on success the system replaces this process.
      */
-    fun installSession(context: Context, apk: File)
+    fun installSession(context: Context, apk: File): Int
     {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -185,6 +222,7 @@ internal object UpdateChecker
             val callback = PendingIntent.getBroadcast(context, id, Intent(context, UpdateInstallReceiver::class.java), flags)
             session.commit(callback.intentSender)
         }
+        return id
     }
 
     /** The installer would reject a mismatch with a vague "App not installed"; catch it with a clear message. */
