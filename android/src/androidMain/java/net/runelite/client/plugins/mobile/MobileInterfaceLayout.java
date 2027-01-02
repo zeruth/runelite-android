@@ -18,6 +18,7 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.JavaScriptCallback;
+import net.runelite.api.vars.InputType;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetPositionMode;
 import net.runelite.api.widgets.WidgetSizeMode;
@@ -86,6 +87,19 @@ final class MobileInterfaceLayout
 		{InterfaceID.Orbs.RUNENERGY_BACKING, InterfaceID.Orbs.RUNENERGY_TEXT},
 		{InterfaceID.Orbs.SPECENERGY_BACKING, InterfaceID.Orbs.SPECENERGY_TEXT},
 	};
+	/** {bar, space beside it} of the special attack bars in the combat tab. */
+	private static final int[][] SPECIAL_BARS = {
+		{InterfaceID.CombatInterface.SP_EMPTY, 4},
+		{InterfaceID.CombatInterface.SP_BORDER, 4},
+		{InterfaceID.CombatInterface.SP_EMPTY_MAINHAND, 25},
+		{InterfaceID.CombatInterface.SP_BORDER_MAINHAND, 25},
+		{InterfaceID.CombatInterface.SP_EMPTY_OFFHAND, 25},
+		{InterfaceID.CombatInterface.SP_BORDER_OFFHAND, 25},
+	};
+	private static final int SCRIPT_SPECIAL_BARS = 187;
+	/** The input mode of a message that only waits for a tap. */
+	private static final int MODE_MESSAGE = 1;
+
 	private static final int SPRITE_ORB = 1071;
 	private static final int SPRITE_ORB_HOVERED = 1072;
 	private static final int SPRITE_MOBILE_ORB = 5791;
@@ -317,6 +331,7 @@ final class MobileInterfaceLayout
 		}
 		xpDrops(client.getWidget(InterfaceID.ToplevelPreEoc.XP_DROPS));
 		orbs(client);
+		specialBars(client);
 
 		if (hotkeys.dropping() && client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == INVENTORY_TAB)
 		{
@@ -397,6 +412,42 @@ final class MobileInterfaceLayout
 			desired[Y] -= 4;
 			placement.apply(text, desired);
 		}
+	}
+
+	/**
+	 * The combat tab gives these bars the fixed width they have at that moment, so they keep the desktop's
+	 * after its panel grows to the mobile size. Lets them follow the panel, as the interface itself has them.
+	 */
+	private void specialBars(Client client)
+	{
+		boolean resized = false;
+		for (int[] bar : SPECIAL_BARS)
+		{
+			Widget widget = client.getWidget(bar[0]);
+			Widget parent = widget == null ? null : widget.getParent();
+			if (parent != null && widget.getWidthMode() == ABSOLUTE_SIZE && parent.getWidth() > bar[1])
+			{
+				resized |= widget.getWidth() != parent.getWidth() - bar[1];
+				widget.setWidthMode(WidgetSizeMode.MINUS);
+				widget.setOriginalWidth(bar[1]);
+				widget.revalidate();
+			}
+		}
+		if (resized)
+		{
+			// Fills the bars again for their new width.
+			later.execute(() -> client.runScript(SCRIPT_SPECIAL_BARS, 0));
+		}
+	}
+
+	/** True while the chatbox asks for text, such as an amount or a name. */
+	static boolean prompting(Client client)
+	{
+		Widget input = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
+		int mode = client.getVarcIntValue(VarClientID.MESLAYERMODE);
+		// RuneLite's own panels there are not all for typing.
+		return input != null && !input.isSelfHidden() && mode != InputType.NONE.getType() && mode != MODE_MESSAGE
+			&& mode != InputType.RUNELITE_CHATBOX_PANEL.getType();
 	}
 
 	private static boolean worldMapOpen(Client client)

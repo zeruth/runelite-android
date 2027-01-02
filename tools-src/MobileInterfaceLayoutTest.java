@@ -335,6 +335,47 @@ public class MobileInterfaceLayoutTest
 		assertDesktop();
 	}
 
+	@Test
+	public void specialAttackBarFollowsItsPanel()
+	{
+		Widget panel = mock(Widget.class);
+		when(panel.getWidth()).thenReturn(180);
+		add(InterfaceID.CombatInterface.SP_EMPTY, 2, 0, 0, 1, 146, 28, 0, 0, -1);
+		Box bar = box(InterfaceID.CombatInterface.SP_EMPTY);
+		when(client.getWidget(InterfaceID.CombatInterface.SP_EMPTY)).thenReturn(bar.widget);
+		when(bar.widget.getParent()).thenReturn(panel);
+		when(bar.widget.getWidth()).thenReturn(146);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.CombatInterface.SP_EMPTY, 2, 0, 0, 1, 4, 28, 1, 0);
+		verify(client).runScript(187, 0);
+		// The game fixes the width again, now the right one.
+		bar.v[4] = 176;
+		bar.v[6] = 0;
+		when(bar.widget.getWidth()).thenReturn(176);
+		layout.update(client, true, true);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.CombatInterface.SP_EMPTY, 2, 0, 0, 1, 4, 28, 1, 0);
+		verify(client).runScript(187, 0);
+	}
+
+	@Test
+	public void promptsForTextAreRecognised()
+	{
+		assertEquals(false, MobileInterfaceLayout.prompting(client));
+		Widget input = mock(Widget.class);
+		when(client.getWidget(InterfaceID.Chatbox.MES_LAYER)).thenReturn(input);
+		assertEquals(false, MobileInterfaceLayout.prompting(client));
+		when(client.getVarcIntValue(VarClientID.MESLAYERMODE)).thenReturn(7);
+		assertEquals(true, MobileInterfaceLayout.prompting(client));
+		when(client.getVarcIntValue(VarClientID.MESLAYERMODE)).thenReturn(1);
+		assertEquals(false, MobileInterfaceLayout.prompting(client));
+		when(client.getVarcIntValue(VarClientID.MESLAYERMODE)).thenReturn(-3);
+		assertEquals(false, MobileInterfaceLayout.prompting(client));
+		when(client.getVarcIntValue(VarClientID.MESLAYERMODE)).thenReturn(7);
+		when(input.isSelfHidden()).thenReturn(true);
+		assertEquals(false, MobileInterfaceLayout.prompting(client));
+	}
+
 	private void open(int layer, int id)
 	{
 		WidgetNode node = mock(WidgetNode.class);

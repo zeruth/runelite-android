@@ -34,6 +34,8 @@ import net.runelite.api.events.PostClientTick;
 import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.ScriptPreFired;
+import net.runelite.client.game.chatbox.ChatboxPanelManager;
+import net.runelite.client.game.chatbox.ChatboxTextInput;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.grounditems.GroundItemsPlugin;
 import net.runelite.client.plugins.groundmarkers.GroundMarkerPlugin;
@@ -62,6 +64,7 @@ public class MobilePlugin extends Plugin
 	@Inject private ConfigManager configManager;
 	@Inject private MobileConfig config;
 	@Inject private PluginManager pluginManager;
+	@Inject private ChatboxPanelManager chatboxPanelManager;
 	@Inject private OverlayManager overlayManager;
 	@Inject private MobileInventoryOverlay inventoryOverlay;
 
@@ -72,8 +75,12 @@ public class MobilePlugin extends Plugin
 	private final MobileSimulation simulation = new MobileSimulation();
 	/** Lays out the quest list. Its mobile version more than doubles the space between the quests. */
 	private static final int SCRIPT_QUEST_LIST = 2633;
+	/** What the game runs for a tap on a prompt, to open the phone's keyboard. */
+	private static final int SCRIPT_SHOW_KEYBOARD = 2727;
 	private boolean layoutHintShown;
 	private boolean actionTextHidden;
+	private boolean prompting;
+	private boolean openedKeyboard;
 	private volatile boolean active;
 
 	@Override
@@ -101,6 +108,7 @@ public class MobilePlugin extends Plugin
 				interfaceLayout.restore(client);
 				simulation.update(client, false);
 				hideActionText(false);
+				updateKeyboard(false);
 				overlayManager.setChatAnchor(null);
 				inventoryOverlay.setMobileLayout(false);
 			}
@@ -226,6 +234,10 @@ public class MobilePlugin extends Plugin
 		{
 			simulation.pause(client);
 		}
+		else if (active && prompting && event.getScriptId() == SCRIPT_SHOW_KEYBOARD)
+		{
+			SoftKeyboardController.INSTANCE.show();
+		}
 	}
 
 	@Subscribe
@@ -257,6 +269,7 @@ public class MobilePlugin extends Plugin
 		simulation.update(client, shown);
 		overlayManager.setChatAnchor(shown ? interfaceLayout.overlayAnchor() : null);
 		hideActionText(shown);
+		updateKeyboard(shown);
 
 		if (!enabled)
 		{
@@ -271,6 +284,32 @@ public class MobilePlugin extends Plugin
 				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
 					"The mobile interface needs the 'Resizable - Modern' layout. You can choose it in the game's display settings.", null);
 			}
+		}
+	}
+
+	/**
+	 * The mobile interface has its own keyboard button, so the sidebar's goes. A prompt for text covers that
+	 * button, so it opens the keyboard itself.
+	 */
+	private void updateKeyboard(boolean shown)
+	{
+		SoftKeyboardController.INSTANCE.setGameHasButton(shown);
+		boolean prompt = shown && (MobileInterfaceLayout.prompting(client)
+			|| chatboxPanelManager.getCurrentInput() instanceof ChatboxTextInput);
+		if (prompt == prompting)
+		{
+			return;
+		}
+		prompting = prompt;
+		if (prompt)
+		{
+			openedKeyboard = !SoftKeyboardController.INSTANCE.isKeyboardVisible().getValue();
+			SoftKeyboardController.INSTANCE.show();
+		}
+		else if (openedKeyboard)
+		{
+			openedKeyboard = false;
+			SoftKeyboardController.INSTANCE.hide();
 		}
 	}
 
