@@ -27,6 +27,8 @@ public final class MobileInventoryOverlay extends Overlay
         {InterfaceID.ToplevelPreEoc.SIDE_STATIC_LAYER},
         {InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER}
     };
+    private static final int MOVABLE_TABS = 4;
+    private boolean mobileLayout;
     private final Client client;
     private final MobileConfig config;
     private final ClientThread clientThread;
@@ -82,6 +84,7 @@ public final class MobileInventoryOverlay extends Overlay
         setLayer(OverlayLayer.ABOVE_WIDGETS);
         setPriority(10000f);
     }
+    void setMobileLayout(boolean shown) { mobileLayout = shown; }
     public static void clear() { displayed = java.util.Collections.emptyList(); gesture = null; }
     public void validateVisibility()
     {
@@ -231,6 +234,8 @@ public final class MobileInventoryOverlay extends Overlay
     }
     private Widget widget(int id)
     {
+        // The mobile interface stacks both tab rows in one place, so the first piece covers both.
+        if (id == MOVABLE_TABS && mobileLayout) return null;
         // Each piece has its own visibility. Tab rows remain scalable when the inventory is closed.
         for (int widgetId : IDS[id])
         {

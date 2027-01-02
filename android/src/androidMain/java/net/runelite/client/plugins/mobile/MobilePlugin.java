@@ -18,7 +18,9 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.NotificationFired;
 import net.runelite.client.events.ScreenshotTaken;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.Player;
 import net.runelite.api.ScriptID;
 import net.runelite.api.events.MenuOptionClicked;
@@ -28,6 +30,7 @@ import net.runelite.api.events.PostClientTick;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.gameval.InterfaceID;
 
 /**
  * Home for mobile-only client settings. Hidden so it has no on/off toggle; instead it adds
@@ -52,6 +55,8 @@ public class MobilePlugin extends Plugin
 	@Inject private MobileInventoryOverlay inventoryOverlay;
 
 	private final MobileChatLayout chatLayout = new MobileChatLayout();
+	private final MobileInterfaceLayout interfaceLayout = new MobileInterfaceLayout();
+	private boolean layoutHintShown;
 	private volatile boolean active;
 
 	@Override
@@ -76,6 +81,8 @@ public class MobilePlugin extends Plugin
 			if (!active)
 			{
 				chatLayout.restore();
+				interfaceLayout.restore();
+				inventoryOverlay.setMobileLayout(false);
 			}
 		});
 		overlayManager.remove(inventoryOverlay);
@@ -157,6 +164,7 @@ public class MobilePlugin extends Plugin
 	@Subscribe(priority = 1)
 	public void onBeforeRender(BeforeRender event)
 	{
+		updateInterfaceLayout();
 		updateChatLayout();
 		inventoryOverlay.validateVisibility();
 	}
@@ -169,6 +177,31 @@ public class MobilePlugin extends Plugin
 			|| event.getScriptId() == ScriptID.TOPLEVEL_REDRAW)
 		{
 			updateChatLayout();
+		}
+	}
+
+	private void updateInterfaceLayout()
+	{
+		if (!active)
+		{
+			return;
+		}
+		boolean enabled = config.mobileLayout();
+		inventoryOverlay.setMobileLayout(interfaceLayout.update(client, enabled, config.mobileChatOnTop()));
+
+		if (!enabled)
+		{
+			layoutHintShown = false;
+		}
+		else if (!layoutHintShown && client.getGameState() == GameState.LOGGED_IN)
+		{
+			int root = client.getTopLevelInterfaceId();
+			if (root == InterfaceID.TOPLEVEL || root == InterfaceID.TOPLEVEL_OSRS_STRETCH)
+			{
+				layoutHintShown = true;
+				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
+					"The mobile interface needs the 'Resizable - Modern' layout. You can choose it in the game's display settings.", null);
+			}
 		}
 	}
 

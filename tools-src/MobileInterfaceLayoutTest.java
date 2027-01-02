@@ -1,0 +1,245 @@
+package net.runelite.client.plugins.mobile;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.SpritePixels;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.JavaScriptCallback;
+import net.runelite.api.widgets.Widget;
+import org.junit.Before;
+import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+public class MobileInterfaceLayoutTest
+{
+	private static final int X = 0, WIDTH = 4, SPRITE = 8;
+
+	/** x, y, x mode, y mode, width, height, width mode, height mode, sprite. */
+	private static final class Box
+	{
+		final Widget widget = mock(Widget.class);
+		final int[] v;
+
+		Box(int... values)
+		{
+			v = values;
+			when(widget.getOriginalX()).thenAnswer(c -> v[0]);
+			when(widget.getOriginalY()).thenAnswer(c -> v[1]);
+			when(widget.getXPositionMode()).thenAnswer(c -> v[2]);
+			when(widget.getYPositionMode()).thenAnswer(c -> v[3]);
+			when(widget.getOriginalWidth()).thenAnswer(c -> v[4]);
+			when(widget.getOriginalHeight()).thenAnswer(c -> v[5]);
+			when(widget.getWidthMode()).thenAnswer(c -> v[6]);
+			when(widget.getHeightMode()).thenAnswer(c -> v[7]);
+			when(widget.getSpriteId()).thenAnswer(c -> v[8]);
+			when(widget.setOriginalX(anyInt())).thenAnswer(c -> set(0, c.getArgument(0)));
+			when(widget.setOriginalY(anyInt())).thenAnswer(c -> set(1, c.getArgument(0)));
+			when(widget.setXPositionMode(anyInt())).thenAnswer(c -> set(2, c.getArgument(0)));
+			when(widget.setYPositionMode(anyInt())).thenAnswer(c -> set(3, c.getArgument(0)));
+			when(widget.setOriginalWidth(anyInt())).thenAnswer(c -> set(4, c.getArgument(0)));
+			when(widget.setOriginalHeight(anyInt())).thenAnswer(c -> set(5, c.getArgument(0)));
+			when(widget.setWidthMode(anyInt())).thenAnswer(c -> set(6, c.getArgument(0)));
+			when(widget.setHeightMode(anyInt())).thenAnswer(c -> set(7, c.getArgument(0)));
+			when(widget.setSpriteId(anyInt())).thenAnswer(c -> set(8, c.getArgument(0)));
+		}
+
+		private Widget set(int i, int value)
+		{
+			v[i] = value;
+			return widget;
+		}
+	}
+
+	private final Client client = mock(Client.class);
+	private final Map<Integer, Box> boxes = new HashMap<>();
+	private final Map<Integer, int[]> before = new HashMap<>();
+	private final Map<Integer, SpritePixels> overrides = new HashMap<>();
+	private final Widget frame = mock(Widget.class);
+	private final Widget icon = mock(Widget.class);
+	private final MobileInterfaceLayout layout = new MobileInterfaceLayout();
+
+	@Before
+	public void interface164()
+	{
+		add(InterfaceID.ToplevelPreEoc.SIDE_STATIC_LAYER, 0, 0, 2, 2, 231, 36, 0, 0, -1);
+		add(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER, 198, 0, 2, 2, 231, 36, 0, 0, -1);
+		add(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER, 0, 36, 2, 2, 204, 275, 0, 0, -1);
+		add(InterfaceID.ToplevelPreEoc.SIDE_STATIC, 0, 0, 2, 1, 198, 36, 0, 0, -1);
+		add(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE, 0, 0, 1, 1, 231, 36, 0, 0, -1);
+		add(InterfaceID.ToplevelPreEoc.SIDE_STATIC_BACKGROUND, 0, 0, 2, 2, 231, 36, 0, 0, 1180);
+		add(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_BACKGROUND, 0, 0, 0, 2, 231, 36, 0, 0, 1180);
+		add(InterfaceID.ToplevelPreEoc.MAP_MINIMAP_GRAPHIC9, 0, 0, 2, 0, 182, 166, 0, 0, 1177);
+		add(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 2, 519, 165, 0, 0, -1);
+		for (int i = 0; i < 6; i++)
+		{
+			add(InterfaceID.ToplevelPreEoc.STONE7 + i, i * 33, 0, 2, 1, 33, 36, 0, 0, -1);
+			add(InterfaceID.ToplevelPreEoc.STONE7 + 6 + i, i * 33, 0, 2, 1, 33, 36, 0, 0, 904);
+		}
+		for (int i = 0; i < 7; i++)
+		{
+			add(InterfaceID.ToplevelPreEoc.STONE0 + i, i * 33, 0, 0, 0, 33, 36, 0, 0, i == 3 ? 1181 : -1);
+			add(InterfaceID.ToplevelPreEoc.ICON0 + i, i * 33, 0, 0, 0, 33, 36, 0, 0, 898);
+		}
+		boxes.forEach((id, box) ->
+		{
+			before.put(id, box.v.clone());
+			when(client.getWidget((int) id)).thenReturn(box.widget);
+		});
+		Widget movable = box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).widget;
+		when(movable.getParent()).thenReturn(frame);
+		when(movable.createChild(anyInt(), anyInt())).thenReturn(icon);
+		when(frame.getHeight()).thenReturn(480);
+		when(frame.getWidth()).thenReturn(900);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getTopLevelInterfaceId()).thenReturn(InterfaceID.TOPLEVEL_PRE_EOC);
+		when(client.getSpriteOverrides()).thenReturn(overrides);
+		when(client.getSprites(any(), anyInt(), anyInt())).thenAnswer(c ->
+		{
+			int size = (int) c.getArgument(1) == 5767 ? 40 : 3;
+			SpritePixels sprite = mock(SpritePixels.class);
+			int[] pixels = new int[size * size];
+			Arrays.fill(pixels, c.getArgument(1));
+			when(sprite.getWidth()).thenReturn(size);
+			when(sprite.getHeight()).thenReturn(size);
+			when(sprite.getPixels()).thenReturn(pixels);
+			return new SpritePixels[]{sprite};
+		});
+		when(client.createSpritePixels(any(), anyInt(), anyInt())).thenAnswer(c -> mock(SpritePixels.class));
+	}
+
+	private void add(int id, int... values)
+	{
+		boxes.put(id, new Box(values));
+	}
+
+	private Box box(int id)
+	{
+		return boxes.get(id);
+	}
+
+	private void assertAt(int id, int... expected)
+	{
+		assertArrayEquals(Integer.toHexString(id), expected, Arrays.copyOf(box(id).v, expected.length));
+	}
+
+	private void assertDesktop()
+	{
+		before.forEach((id, values) -> assertArrayEquals(Integer.toHexString(id), values, box(id).v));
+	}
+
+	@Test
+	public void matchesInterface601()
+	{
+		assertTrue(layout.update(client, true, true));
+		assertAt(InterfaceID.ToplevelPreEoc.SIDE_STATIC_LAYER, 0, 4, 2, 2, 85, 280);
+		assertAt(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER, 0, 4, 2, 2, 85, 280);
+		assertAt(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER, 85, 4, 2, 2, 204, 275);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 0, 519, 165);
+		// 601: STONE3 is the first stone of TABS_LEFT, STONE11 the last of TABS_RIGHT.
+		assertAt(InterfaceID.ToplevelPreEoc.STONE3, 3, 3, 0, 0, 40, 40, 0, 0, 5769);
+		assertAt(InterfaceID.ToplevelPreEoc.ICON3, 6, 5, 0, 0, 33, 36, 0, 0, 898);
+		assertAt(InterfaceID.ToplevelPreEoc.STONE11, 42, 237, 0, 0, 40, 40, 0, 0, -1);
+	}
+
+	@Test
+	public void tallCanvasCentresTheTabs()
+	{
+		when(frame.getHeight()).thenReturn(503);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER, 0, 87, 2, 1, 85, 280);
+		assertAt(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER, 85, 87, 2, 1, 204, 275);
+	}
+
+	@Test
+	public void turningOffRestoresEverything()
+	{
+		layout.update(client, true, true);
+		layout.update(client, true, true);
+		assertFalse(layout.update(client, false, true));
+		assertDesktop();
+		verify(icon).setHidden(true);
+	}
+
+	@Test
+	public void secondFrameWritesNothing()
+	{
+		layout.update(client, true, true);
+		org.mockito.Mockito.clearInvocations(box(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER).widget);
+		layout.update(client, true, true);
+		verify(box(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER).widget, never()).revalidate();
+	}
+
+	@Test
+	public void gameWritesAreKeptForRestore()
+	{
+		layout.update(client, true, true);
+		// The player opens another tab, and the game lays out its tabs again after a resize.
+		box(InterfaceID.ToplevelPreEoc.STONE3).v[SPRITE] = -1;
+		box(InterfaceID.ToplevelPreEoc.STONE4).v[SPRITE] = 1181;
+		box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).v[X] = 12;
+		layout.update(client, true, true);
+		assertEquals(-1, box(InterfaceID.ToplevelPreEoc.STONE3).v[SPRITE]);
+		assertEquals(5769, box(InterfaceID.ToplevelPreEoc.STONE4).v[SPRITE]);
+		assertEquals(0, box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).v[X]);
+		layout.restore();
+		assertEquals(-1, box(InterfaceID.ToplevelPreEoc.STONE3).v[SPRITE]);
+		assertEquals(1181, box(InterfaceID.ToplevelPreEoc.STONE4).v[SPRITE]);
+		assertEquals(12, box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).v[X]);
+	}
+
+	@Test
+	public void showLessHidesTheOuterColumn()
+	{
+		layout.update(client, true, true);
+		ArgumentCaptor<Object> listener = ArgumentCaptor.forClass(Object.class);
+		verify(icon).setOnOpListener(listener.capture());
+		((JavaScriptCallback) listener.getValue()).run(null);
+		layout.update(client, true, true);
+		assertEquals(58, box(InterfaceID.ToplevelPreEoc.SIDE_STATIC_LAYER).v[WIDTH]);
+		assertAt(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER, 58, 4);
+		assertEquals(0, box(InterfaceID.ToplevelPreEoc.STONE1).v[WIDTH]);
+		assertEquals(40, box(InterfaceID.ToplevelPreEoc.STONE3).v[WIDTH]);
+		layout.restore();
+		assertDesktop();
+	}
+
+	@Test
+	public void otherLayoutsAreLeftAlone()
+	{
+		when(client.getTopLevelInterfaceId()).thenReturn(InterfaceID.TOPLEVEL_OSRS_STRETCH);
+		assertFalse(layout.update(client, true, true));
+		assertDesktop();
+	}
+
+	@Test
+	public void waitsForSprites()
+	{
+		when(client.getSprites(any(), anyInt(), anyInt())).thenReturn(null);
+		assertFalse(layout.update(client, true, true));
+		assertDesktop();
+	}
+
+	@Test
+	public void chatStaysWhenOffOrTooNarrow()
+	{
+		layout.update(client, true, true);
+		layout.update(client, true, false);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 2, 519, 165);
+		when(frame.getWidth()).thenReturn(600);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 2, 519, 165);
+	}
+}
