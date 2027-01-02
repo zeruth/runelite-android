@@ -3,6 +3,7 @@ package net.runelite.client.plugins.mobile;
 import net.runelite.mp.ui.WindowImpl;
 import net.runelite.mp.ui.bridge.PinnedKeys;
 import net.runelite.mp.ui.bridge.ModifierState;
+import net.runelite.mp.ui.bridge.SoftKeyboardController;
 import net.runelite.mp.ui.bridge.SwingDesktop;
 import com.google.inject.Injector;
 import com.google.inject.Provides;
@@ -55,7 +56,8 @@ public class MobilePlugin extends Plugin
 	@Inject private MobileInventoryOverlay inventoryOverlay;
 
 	private final MobileChatLayout chatLayout = new MobileChatLayout();
-	private final MobileInterfaceLayout interfaceLayout = new MobileInterfaceLayout();
+	private final MobileInterfaceLayout interfaceLayout = new MobileInterfaceLayout(
+		task -> clientThread.invokeLater(task), () -> SoftKeyboardController.INSTANCE.toggle(), chatLayout::restore);
 	private boolean layoutHintShown;
 	private volatile boolean active;
 
@@ -81,7 +83,7 @@ public class MobilePlugin extends Plugin
 			if (!active)
 			{
 				chatLayout.restore();
-				interfaceLayout.restore();
+				interfaceLayout.restore(client);
 				inventoryOverlay.setMobileLayout(false);
 			}
 		});
@@ -209,7 +211,7 @@ public class MobilePlugin extends Plugin
 	{
 		if (active)
 		{
-			chatLayout.update(client, config.invertChat(), config.chatScale());
+			chatLayout.update(client, config.invertChat() && !interfaceLayout.ownsChat(), config.chatScale());
 		}
 	}
 

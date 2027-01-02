@@ -1,12 +1,17 @@
 package net.runelite.client.plugins.mobile;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.HashTable;
 import net.runelite.api.SpritePixels;
+import net.runelite.api.WidgetNode;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
 import org.junit.Before;
@@ -20,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,7 +75,12 @@ public class MobileInterfaceLayoutTest
 	private final Map<Integer, SpritePixels> overrides = new HashMap<>();
 	private final Widget frame = mock(Widget.class);
 	private final Widget icon = mock(Widget.class);
-	private final MobileInterfaceLayout layout = new MobileInterfaceLayout();
+	private final List<Widget> column = new ArrayList<>();
+	@SuppressWarnings("unchecked")
+	private final HashTable<WidgetNode> open = mock(HashTable.class);
+	private final Runnable keyboard = mock(Runnable.class);
+	private final Runnable releaseChat = mock(Runnable.class);
+	private final MobileInterfaceLayout layout = new MobileInterfaceLayout(Runnable::run, keyboard, releaseChat);
 
 	@Before
 	public void interface164()
@@ -93,6 +104,20 @@ public class MobileInterfaceLayoutTest
 			add(InterfaceID.ToplevelPreEoc.STONE0 + i, i * 33, 0, 0, 0, 33, 36, 0, 0, i == 3 ? 1181 : -1);
 			add(InterfaceID.ToplevelPreEoc.ICON0 + i, i * 33, 0, 0, 0, 33, 36, 0, 0, 898);
 		}
+		add(InterfaceID.ToplevelPreEoc.STONE10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
+		add(InterfaceID.ToplevelPreEoc.ICON10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
+		add(InterfaceID.Chatbox.CONTROLS, 0, 0, 0, 2, 519, 23, 0, 0, -1);
+		add(InterfaceID.Chatbox.CONTROLS_BACKGROUND_GRAPHIC, 0, 0, 0, 1, 519, 23, 0, 0, 1018);
+		for (int i = 0; i < 7; i++)
+		{
+			int tab = i == 0 ? InterfaceID.Chatbox.CHAT_ALL : InterfaceID.Chatbox.CHAT_GAME + (i - 1) * 4;
+			add(tab, 3 + i * 62, 0, 0, 1, 56, 0, 0, 1, -1);
+			add(tab + 1, 0, 1, 1, 2, 56, 22, 0, 0, i == 0 ? 3053 : 3051);
+		}
+		add(InterfaceID.Chatbox.REPORTABUSE, 3, 0, 2, 1, 79, 0, 0, 1, -1);
+		add(InterfaceID.Chatbox.CHATAREA, 0, 0, 0, 0, 519, 23, 0, 1, -1);
+		add(InterfaceID.Chatbox.CHAT_BACKGROUND, 0, 0, 0, 0, 0, 0, 1, 1, -1);
+		add(InterfaceID.Chatbox.CHATDISPLAY, 0, 0, 1, 1, 14, 12, 1, 1, -1);
 		boxes.forEach((id, box) ->
 		{
 			before.put(id, box.v.clone());
@@ -101,6 +126,14 @@ public class MobileInterfaceLayoutTest
 		Widget movable = box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).widget;
 		when(movable.getParent()).thenReturn(frame);
 		when(movable.createChild(anyInt(), anyInt())).thenReturn(icon);
+		when(movable.getNoClickThrough()).thenReturn(true);
+		when(frame.createChild(anyInt(), anyInt())).thenAnswer(c ->
+		{
+			Widget child = mock(Widget.class);
+			column.add(child);
+			return child;
+		});
+		when(client.getComponentTable()).thenReturn(open);
 		when(frame.getHeight()).thenReturn(480);
 		when(frame.getWidth()).thenReturn(900);
 		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
@@ -194,7 +227,7 @@ public class MobileInterfaceLayoutTest
 		assertEquals(-1, box(InterfaceID.ToplevelPreEoc.STONE3).v[SPRITE]);
 		assertEquals(5769, box(InterfaceID.ToplevelPreEoc.STONE4).v[SPRITE]);
 		assertEquals(0, box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).v[X]);
-		layout.restore();
+		layout.restore(client);
 		assertEquals(-1, box(InterfaceID.ToplevelPreEoc.STONE3).v[SPRITE]);
 		assertEquals(1181, box(InterfaceID.ToplevelPreEoc.STONE4).v[SPRITE]);
 		assertEquals(12, box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).v[X]);
@@ -212,8 +245,88 @@ public class MobileInterfaceLayoutTest
 		assertAt(InterfaceID.ToplevelPreEoc.SIDE_CONTAINER, 58, 4);
 		assertEquals(0, box(InterfaceID.ToplevelPreEoc.STONE1).v[WIDTH]);
 		assertEquals(40, box(InterfaceID.ToplevelPreEoc.STONE3).v[WIDTH]);
-		layout.restore();
+		layout.restore(client);
 		assertDesktop();
+	}
+
+	private void tap(int button)
+	{
+		ArgumentCaptor<Object> listener = ArgumentCaptor.forClass(Object.class);
+		verify(column.get(button * 2)).setOnOpListener(listener.capture());
+		((JavaScriptCallback) listener.getValue()).run(null);
+	}
+
+	@Test
+	public void tapsReachTheLowerTabLayer()
+	{
+		Widget movable = box(InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_LAYER).widget;
+		layout.update(client, true, true);
+		verify(movable).setNoClickThrough(false);
+		verify(box(InterfaceID.ToplevelPreEoc.SIDE_STATIC_LAYER).widget, never()).setNoClickThrough(false);
+		layout.restore(client);
+		verify(movable).setNoClickThrough(true);
+	}
+
+	@Test
+	public void leftColumnButtons()
+	{
+		layout.update(client, true, true);
+		assertEquals(6, column.size());
+		assertEquals(0, box(InterfaceID.ToplevelPreEoc.STONE10).v[WIDTH]);
+		tap(0);
+		verify(client).runScript(915, 10);
+		tap(1);
+		verify(client).runScript(175, 1, 0);
+		tap(2);
+		verify(keyboard).run();
+		layout.restore(client);
+		column.forEach(widget -> verify(widget).setHidden(true));
+	}
+
+	@Test
+	public void mobileChat()
+	{
+		layout.update(client, true, true);
+		assertTrue(layout.ownsChat());
+		assertAt(InterfaceID.Chatbox.CONTROLS, 0, 0, 2, 0, 461, 28);
+		assertAt(InterfaceID.Chatbox.CHAT_ALL, 396, 0, 2, 0, 58, 28);
+		assertAt(InterfaceID.Chatbox.CHAT_TRADE, 6, 0, 2, 0, 58, 28);
+		assertEquals(5780, box(InterfaceID.Chatbox.CHAT_ALL_GRAPHIC).v[SPRITE]);
+		assertEquals(5779, box(InterfaceID.Chatbox.CHAT_GAME_GRAPHIC).v[SPRITE]);
+		assertAt(InterfaceID.Chatbox.CHATAREA, 0, 30, 2, 0, 519, 115);
+		assertAt(InterfaceID.Chatbox.CHATDISPLAY, 2, 0, 2, 0, 457, 115);
+		layout.update(client, true, true);
+		verify(client, times(1)).refreshChat();
+		verify(releaseChat, times(1)).run();
+	}
+
+	@Test
+	public void closedChatHidesItsTabsAndReopensTheSameOne()
+	{
+		when(client.getVarcIntValue(VarClientID.CHAT_VIEW)).thenReturn(3);
+		layout.update(client, true, true);
+		when(client.getVarcIntValue(VarClientID.CHAT_VIEW)).thenReturn(1337);
+		layout.update(client, true, true);
+		assertEquals(0, box(InterfaceID.Chatbox.CONTROLS).v[WIDTH]);
+		verify(column.get(4)).setHidden(true);
+		tap(1);
+		verify(client).runScript(175, 1, 3);
+	}
+
+	@Test
+	public void dialogueGetsTheDesktopChatBack()
+	{
+		layout.update(client, true, true);
+		when(open.get(InterfaceID.Chatbox.CHATMODAL)).thenReturn(mock(WidgetNode.class));
+		layout.update(client, true, true);
+		assertFalse(layout.ownsChat());
+		for (int id : new int[]{InterfaceID.Chatbox.CONTROLS, InterfaceID.Chatbox.CHATAREA,
+			InterfaceID.Chatbox.CHATDISPLAY, InterfaceID.ToplevelPreEoc.STONE10})
+		{
+			assertAt(id, before.get(id));
+		}
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 0, 519, 165);
+		column.forEach(widget -> verify(widget).setHidden(true));
 	}
 
 	@Test

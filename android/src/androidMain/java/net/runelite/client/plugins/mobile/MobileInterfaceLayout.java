@@ -6,10 +6,12 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.SpritePixels;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetPositionMode;
@@ -72,6 +74,37 @@ final class MobileInterfaceLayout
 		{InterfaceID.ToplevelPreEoc.STONE8, InterfaceID.ToplevelPreEoc.ICON8},
 		{InterfaceID.ToplevelPreEoc.STONE11, InterfaceID.ToplevelPreEoc.ICON11},
 	};
+	// The column at the top left: Logout, Toggle Chatbox, Start chatting.
+	private static final int COLUMN_WIDTH = 58;
+	private static final int COLUMN_Y = 4;
+	private static final int SPRITE_BUTTON = 5773;
+	private static final int SPRITE_BUTTON_ON = 5774;
+	private static final int SPRITE_BUTTON_SELECTED = 5775;
+	private static final int SPRITE_LOGOUT = 3560;
+	private static final int SPRITE_CHAT = 664;
+	private static final int SPRITE_KEYBOARD = 4794;
+	private static final int LOGOUT_TAB = 10;
+	/** Opens a side panel, or closes it with -1. */
+	private static final int SCRIPT_OPEN_TAB = 915;
+	/** What a chat tab runs when tapped (option, tab); tapping the open one closes the chat. */
+	private static final int SCRIPT_CHAT_TAB = 175;
+	private static final int CHAT_CLOSED = 1337;
+
+	// The mobile chat: channel tabs on top, and room at the left for the column.
+	private static final int CHAT_TABS_HEIGHT = 30;
+	private static final int CHAT_AREA_HEIGHT = 115;
+	private static final int CHAT_TAB_WIDTH = 58;
+	private static final int CHAT_TAB_PITCH = 65;
+	private static final int[][] CHAT_TABS = {
+		{InterfaceID.Chatbox.CHAT_ALL, InterfaceID.Chatbox.CHAT_ALL_GRAPHIC},
+		{InterfaceID.Chatbox.CHAT_GAME, InterfaceID.Chatbox.CHAT_GAME_GRAPHIC},
+		{InterfaceID.Chatbox.CHAT_PUBLIC, InterfaceID.Chatbox.CHAT_PUBLIC_GRAPHIC},
+		{InterfaceID.Chatbox.CHAT_PRIVATE, InterfaceID.Chatbox.CHAT_PRIVATE_GRAPHIC},
+		{InterfaceID.Chatbox.CHAT_FRIENDSCHAT, InterfaceID.Chatbox.CHAT_FRIENDSCHAT_GRAPHIC},
+		{InterfaceID.Chatbox.CHAT_CLAN, InterfaceID.Chatbox.CHAT_CLAN_GRAPHIC},
+		{InterfaceID.Chatbox.CHAT_TRADE, InterfaceID.Chatbox.CHAT_TRADE_GRAPHIC},
+	};
+
 	/** The seven-tab strips drawn behind the desktop stones. */
 	private static final int STATIC_STRIP = InterfaceID.ToplevelPreEoc.SIDE_STATIC_BACKGROUND;
 	private static final int MOVABLE_STRIP = InterfaceID.ToplevelPreEoc.SIDE_MOVABLE_BACKGROUND;
@@ -88,6 +121,34 @@ final class MobileInterfaceLayout
 	private boolean collapsed;
 	private Widget expandLayer;
 	private Widget expandIcon;
+	private Widget clickThroughLayer;
+	private Widget columnLayer;
+	/** {stone, icon} for each button of the left column. */
+	private final Widget[][] column = new Widget[3][];
+	private boolean ownsChat;
+	private int lastChatTab;
+
+	private final Executor later;
+	private final Runnable toggleKeyboard;
+	private final Runnable releaseChat;
+
+	/**
+	 * @param later runs a task on the client thread, outside the script that handled the click
+	 * @param toggleKeyboard shows or hides the phone keyboard
+	 * @param releaseChat undoes any other chat placement before this one starts
+	 */
+	MobileInterfaceLayout(Executor later, Runnable toggleKeyboard, Runnable releaseChat)
+	{
+		this.later = later;
+		this.toggleKeyboard = toggleKeyboard;
+		this.releaseChat = releaseChat;
+	}
+
+	/** True while the chat has the mobile layout. */
+	boolean ownsChat()
+	{
+		return ownsChat;
+	}
 
 	/** True when the layout is showing. Call on the client thread, once per frame. */
 	boolean update(Client client, boolean enabled, boolean chatOnTop)
@@ -95,7 +156,7 @@ final class MobileInterfaceLayout
 		if (!enabled || client.getGameState() != GameState.LOGGED_IN
 			|| client.getTopLevelInterfaceId() != InterfaceID.TOPLEVEL_PRE_EOC || !loadSprites(client))
 		{
-			restore();
+			restore(client);
 			return false;
 		}
 
@@ -105,7 +166,7 @@ final class MobileInterfaceLayout
 		Widget frame = movableLayer == null ? null : movableLayer.getParent();
 		if (fixedLayer == null || panel == null || frame == null || frame.getHeight() <= 0)
 		{
-			restore();
+			restore(client);
 			return false;
 		}
 
@@ -128,18 +189,57 @@ final class MobileInterfaceLayout
 		sprite(client.getWidget(MOVABLE_STRIP), -1);
 		sprite(client.getWidget(MAP_FRAME), SPRITE_MAP_FRAME);
 
+		// The two tab layers share one place, and the upper one would swallow taps meant for the lower.
+		if (movableLayer.getNoClickThrough())
+		{
+			movableLayer.setNoClickThrough(false);
+			clickThroughLayer = movableLayer;
+		}
+
 		column(client, INNER, BORDER, true);
 		column(client, OUTER, OUTER_X, !collapsed);
 		expandStone(movableLayer);
 
 		Widget chat = client.getWidget(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER);
 		// On a canvas too narrow for both, the chat would cover the minimap.
-		if (chatOnTop && chat != null && frame.getWidth() >= CHAT_WIDTH + MAP_WIDTH)
+		boolean top = chatOnTop && chat != null && frame.getWidth() >= CHAT_WIDTH + MAP_WIDTH;
+		boolean dialogue = dialogueOpen(client);
+		int chatTab = client.getVarcIntValue(VarClientID.CHAT_VIEW);
+		boolean chatOpen = chatTab != CHAT_CLOSED;
+		if (chatOpen)
+		{
+			lastChatTab = chatTab;
+		}
+
+		// Dialogues are made for the desktop chat's size and need the column's space.
+		boolean mobileChat = top && !dialogue;
+		if (mobileChat && !ownsChat)
+		{
+			releaseChat.run();
+		}
+		ownsChat = mobileChat;
+		if (top)
 		{
 			place(chat, 0, 0, ABSOLUTE_START, ABSOLUTE_START, CHAT_WIDTH, CHAT_HEIGHT);
 		}
+		boolean chatMoved = mobileChat && mobileChat(client, chatOpen);
 
-		release(keep);
+		if (top && dialogue)
+		{
+			hideColumn();
+		}
+		else
+		{
+			leftColumn(client, frame, chatOpen);
+			place(client.getWidget(InterfaceID.ToplevelPreEoc.STONE10), 0, 0, 0, 0, 0, 0);
+			place(client.getWidget(InterfaceID.ToplevelPreEoc.ICON10), 0, 0, 0, 0, 0, 0);
+		}
+
+		if (release(keep) | chatMoved)
+		{
+			// Wraps the messages again for the new width.
+			client.refreshChat();
+		}
 		return true;
 	}
 
@@ -159,6 +259,124 @@ final class MobileInterfaceLayout
 				// The game sets a sprite on the open tab's stone and -1 on the others.
 				Placement placement = owned.get(stone);
 				sprite(stone, placement.original[SPRITE] == -1 ? -1 : SPRITE_STONE_SELECTED);
+			}
+		}
+	}
+
+	private static boolean dialogueOpen(Client client)
+	{
+		Widget input = client.getWidget(InterfaceID.Chatbox.MES_LAYER);
+		return input != null && !input.isSelfHidden()
+			|| client.getComponentTable().get(InterfaceID.Chatbox.CHATMODAL) != null
+			|| client.getComponentTable().get(InterfaceID.Chatbox.CHATOVERLAY) != null;
+	}
+
+	/** Returns true if the message area changed size. */
+	private boolean mobileChat(Client client, boolean open)
+	{
+		int width = CHAT_WIDTH - COLUMN_WIDTH;
+		int tabsHeight = CHAT_TABS_HEIGHT - 2;
+		// A closed mobile chat has no tabs either; the column's button opens it again.
+		placeLayer(client.getWidget(InterfaceID.Chatbox.CONTROLS), 0, 0, ABSOLUTE_END, 0,
+			open ? width : 0, open ? tabsHeight : 0);
+		place(client.getWidget(InterfaceID.Chatbox.CONTROLS_BACKGROUND_GRAPHIC), 0, 0, 0, 0, width, tabsHeight);
+		for (int i = 0; i < CHAT_TABS.length; i++)
+		{
+			placeLayer(client.getWidget(CHAT_TABS[i][0]), 6 + (CHAT_TABS.length - 1 - i) * CHAT_TAB_PITCH, 0,
+				ABSOLUTE_END, 0, CHAT_TAB_WIDTH, tabsHeight);
+			Widget graphic = client.getWidget(CHAT_TABS[i][1]);
+			if (graphic != null)
+			{
+				place(graphic, 0, 1, ABSOLUTE_CENTER, ABSOLUTE_END, CHAT_TAB_WIDTH, 24);
+				sprite(graphic, chatTabSprite(owned.get(graphic).original[SPRITE]));
+			}
+		}
+		placeLayer(client.getWidget(InterfaceID.Chatbox.REPORTABUSE), 0, 0, 0, 0, 0, 0);
+
+		boolean moved = placeLayer(client.getWidget(InterfaceID.Chatbox.CHATAREA), 0, CHAT_TABS_HEIGHT,
+			ABSOLUTE_END, 0, CHAT_WIDTH, CHAT_AREA_HEIGHT);
+		moved |= placeLayer(client.getWidget(InterfaceID.Chatbox.CHAT_BACKGROUND), 0, 0, ABSOLUTE_END, 0,
+			width, CHAT_AREA_HEIGHT);
+		moved |= placeLayer(client.getWidget(InterfaceID.Chatbox.CHATDISPLAY), 2, 0, ABSOLUTE_END, 0,
+			width - 4, CHAT_AREA_HEIGHT);
+		return moved;
+	}
+
+	private static int chatTabSprite(int desktop)
+	{
+		switch (desktop)
+		{
+			case 3051:
+				return 5779;
+			case 3052: // pointed at
+			case 3053: // open
+			case 3054: // open and pointed at
+				return 5780;
+			case 3055: // new messages
+				return 5781;
+			default:
+				return desktop;
+		}
+	}
+
+	private void leftColumn(Client client, Widget layer, boolean chatOpen)
+	{
+		if (columnLayer != layer || column[0] == null)
+		{
+			columnLayer = layer;
+			button(layer, 0, 33, 36, 2, () -> client.runScript(SCRIPT_OPEN_TAB,
+				client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == LOGOUT_TAB ? -1 : LOGOUT_TAB));
+			button(layer, 1, 32, 32, 4, () -> client.runScript(SCRIPT_CHAT_TAB, 1, lastChatTab));
+			button(layer, 2, 33, 36, 1, toggleKeyboard);
+			column[0][1].setSpriteId(SPRITE_LOGOUT);
+			column[1][1].setSpriteId(SPRITE_CHAT);
+			column[2][1].setSpriteId(SPRITE_KEYBOARD);
+			column[0][0].setAction(0, "Logout");
+			column[1][0].setAction(0, "Toggle Chatbox");
+			column[2][0].setAction(0, "Start chatting");
+			column[2][0].setSpriteId(SPRITE_BUTTON_ON);
+		}
+		column[0][0].setSpriteId(client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == LOGOUT_TAB
+			? SPRITE_BUTTON_SELECTED : SPRITE_BUTTON);
+		column[1][0].setSpriteId(chatOpen ? SPRITE_BUTTON_ON : SPRITE_BUTTON);
+		for (int i = 0; i < column.length; i++)
+		{
+			boolean hidden = i == 2 && !chatOpen;
+			column[i][0].setHidden(hidden);
+			column[i][1].setHidden(hidden);
+		}
+	}
+
+	private void button(Widget layer, int row, int iconWidth, int iconHeight, int iconY, Runnable action)
+	{
+		int y = COLUMN_Y + row * CELL_PITCH;
+		Widget stone = child(layer, 0, y, COLUMN_WIDTH, CELL);
+		stone.setNoClickThrough(true);
+		stone.setOnOpListener((JavaScriptCallback) event -> later.execute(action));
+		stone.setHasListener(true);
+		column[row] = new Widget[]{stone,
+			child(layer, (COLUMN_WIDTH - iconWidth) / 2, y + iconY, iconWidth, iconHeight)};
+	}
+
+	private static Widget child(Widget layer, int x, int y, int width, int height)
+	{
+		Widget child = layer.createChild(-1, WidgetType.GRAPHIC);
+		child.setOriginalX(x);
+		child.setOriginalY(y);
+		child.setOriginalWidth(width);
+		child.setOriginalHeight(height);
+		child.revalidate();
+		return child;
+	}
+
+	private void hideColumn()
+	{
+		for (Widget[] button : column)
+		{
+			if (button != null)
+			{
+				button[0].setHidden(true);
+				button[1].setHidden(true);
 			}
 		}
 	}
@@ -183,30 +401,56 @@ final class MobileInterfaceLayout
 	}
 
 	/** Puts every widget back the way the game last left it. */
-	void restore()
+	void restore(Client client)
 	{
-		release(Collections.emptySet());
+		if (release(Collections.emptySet()))
+		{
+			client.refreshChat();
+		}
+		ownsChat = false;
+		hideColumn();
+		if (clickThroughLayer != null)
+		{
+			clickThroughLayer.setNoClickThrough(true);
+			clickThroughLayer = null;
+		}
 		if (expandIcon != null)
 		{
 			expandIcon.setHidden(true);
 		}
 	}
 
-	private void release(Set<Widget> kept)
+	/** Returns true if a layer with children of its own was resized. */
+	private boolean release(Set<Widget> kept)
 	{
+		boolean resized = false;
 		Iterator<Map.Entry<Widget, Placement>> iterator = owned.entrySet().iterator();
 		while (iterator.hasNext())
 		{
 			Map.Entry<Widget, Placement> entry = iterator.next();
 			if (!kept.contains(entry.getKey()))
 			{
-				entry.getValue().restore(entry.getKey());
+				Placement placement = entry.getValue();
+				resized |= placement.restore(entry.getKey()) && placement.layer;
 				iterator.remove();
 			}
 		}
+		return resized;
 	}
 
-	private void place(Widget widget, int x, int y, int xMode, int yMode, int width, int height)
+	/** As {@link #place}, and lays out the widget's children again when its size changes. */
+	private boolean placeLayer(Widget widget, int x, int y, int xMode, int yMode, int width, int height)
+	{
+		if (widget == null)
+		{
+			return false;
+		}
+		own(widget).layer = true;
+		return place(widget, x, y, xMode, yMode, width, height);
+	}
+
+	/** Returns true if the widget had to be moved or resized. */
+	private boolean place(Widget widget, int x, int y, int xMode, int yMode, int width, int height)
 	{
 		if (widget != null)
 		{
@@ -220,8 +464,9 @@ final class MobileInterfaceLayout
 			desired[HEIGHT] = height;
 			desired[WIDTH_MODE] = ABSOLUTE_SIZE;
 			desired[HEIGHT_MODE] = ABSOLUTE_SIZE;
-			placement.apply(widget, desired);
+			return placement.apply(widget, desired);
 		}
+		return false;
 	}
 
 	private void sprite(Widget widget, int spriteId)
@@ -260,7 +505,7 @@ final class MobileInterfaceLayout
 			w.getOriginalWidth(), w.getOriginalHeight(), w.getWidthMode(), w.getHeightMode(), w.getSpriteId()};
 	}
 
-	private static void write(Widget w, int[] from, int[] to)
+	private static boolean write(Widget w, int[] from, int[] to, boolean layer)
 	{
 		if (from[SPRITE] != to[SPRITE])
 		{
@@ -281,14 +526,23 @@ final class MobileInterfaceLayout
 			w.setOriginalHeight(to[HEIGHT]);
 			w.setWidthMode(to[WIDTH_MODE]);
 			w.setHeightMode(to[HEIGHT_MODE]);
-			w.revalidate();
+			if (layer)
+			{
+				w.revalidateScroll();
+			}
+			else
+			{
+				w.revalidate();
+			}
 		}
+		return moved;
 	}
 
 	private static final class Placement
 	{
 		private final int[] original;
 		private int[] applied;
+		private boolean layer;
 
 		private Placement(int[] current)
 		{
@@ -309,16 +563,17 @@ final class MobileInterfaceLayout
 			applied = current;
 		}
 
-		private void apply(Widget widget, int[] desired)
+		private boolean apply(Widget widget, int[] desired)
 		{
-			write(widget, applied, desired);
+			boolean moved = write(widget, applied, desired, layer);
 			applied = desired;
+			return moved;
 		}
 
-		private void restore(Widget widget)
+		private boolean restore(Widget widget)
 		{
 			observe(read(widget));
-			write(widget, applied, original);
+			return write(widget, applied, original, layer);
 		}
 	}
 
