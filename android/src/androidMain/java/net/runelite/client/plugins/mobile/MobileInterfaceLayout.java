@@ -71,7 +71,6 @@ final class MobileInterfaceLayout
 		InterfaceID.ToplevelPreEoc.HELPER,
 		InterfaceID.ToplevelPreEoc.STAT_BOOSTS_HUD,
 		InterfaceID.ToplevelPreEoc.BUFF_BAR,
-		InterfaceID.ToplevelPreEoc.HUD_CONTAINER_BACK,
 		InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT,
 		InterfaceID.ToplevelPreEoc.NOTIFICATIONS,
 	};
@@ -79,6 +78,8 @@ final class MobileInterfaceLayout
 	private static final int HUD_RIGHT = 215;
 	private static final int WINDOW_WIDTH = 512;
 	private static final int WINDOW_HEIGHT = 334;
+	/** The XP tracker and the space at its right. */
+	private static final int XP_WIDTH = 117;
 
 	/** {background, text} of the orbs by the minimap. */
 	private static final int[][] ORBS = {
@@ -329,6 +330,11 @@ final class MobileInterfaceLayout
 		{
 			offset(client.getWidget(id), dx, dy, top);
 		}
+		// The XP tracker in this layer stays at the top if it fits beside the chat. The rest of it goes below.
+		int xpDy = frame.getWidth() - HUD_RIGHT - XP_WIDTH >= notch + CHAT_WIDTH ? 0 : dy;
+		offset(client.getWidget(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_BACK), dx, xpDy, top);
+		offset(client.getWidget(InterfaceID.ToplevelPreEoc.OVERLAY_HUD), 0, dy - xpDy, top);
+		offset(client.getWidget(InterfaceID.ToplevelPreEoc.ZEAH), 0, dy - xpDy, top);
 		xpDrops(client.getWidget(InterfaceID.ToplevelPreEoc.XP_DROPS));
 		orbs(client);
 		specialBars(client);

@@ -111,6 +111,8 @@ public class MobileInterfaceLayoutTest
 		add(InterfaceID.ToplevelPreEoc.ICON10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
 		add(InterfaceID.ToplevelPreEoc.HPBAR_HUD, 0, 0, 1, 1, 0, 0, 1, 1, -1);
 		add(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 0, 0, 0, 0, 215, 165, 1, 1, -1);
+		add(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_BACK, 0, 0, 0, 0, 215, 165, 1, 1, -1);
+		add(InterfaceID.ToplevelPreEoc.OVERLAY_HUD, 0, 0, 1, 1, 0, 0, 1, 1, -1);
 		add(InterfaceID.ToplevelPreEoc.XP_DROPS, 0, 0, 0, 0, 0, 0, 1, 1, -1);
 		add(InterfaceID.Orbs.RUNENERGY_BACKING, 0, 0, 0, 0, 57, 34, 0, 0, 1071);
 		add(InterfaceID.Orbs.RUNENERGY_TEXT, 4, 16, 0, 0, 23, 13, 0, 0, -1);
@@ -409,6 +411,21 @@ public class MobileInterfaceLayoutTest
 		open(InterfaceID.Chatbox.CHATMODAL, 1);
 		layout.update(client, true, true);
 		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 0, 519, 165);
+	}
+
+	@Test
+	public void xpTrackerStaysAtTheTopBesideTheChat()
+	{
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_BACK, 58, 0, 0, 0, 273, 0, 1, 1);
+		assertAt(InterfaceID.ToplevelPreEoc.OVERLAY_HUD, 0, 165, 0, 0, 0, 165, 1, 1);
+		// Too narrow for both, so it goes below the chat.
+		when(frame.getWidth()).thenReturn(840);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_BACK, 58, 165, 0, 0, 273, 165, 1, 1);
+		assertAt(InterfaceID.ToplevelPreEoc.OVERLAY_HUD, 0, 0, 0, 0, 0, 0, 1, 1);
+		layout.restore(client);
+		assertDesktop();
 	}
 
 	@Test
