@@ -6,4 +6,8 @@
 # A [jdk] failure means the contract or its runner is wrong, since real JDK classes should pass;
 # a [patched]-only failure is a gap in the shadow classes.
 #
-# None: every contract passes in both modes.
+# These three are the CI machine: the JDK's own classes need a sound card or an X display there, and it
+# has neither. The [patched] runs of the same contracts pass on it, and both modes pass on a desktop.
+TestAudioSystemContracts [jdk]
+TestOptionPaneContracts [jdk]
+TestWindowContracts [jdk]

@@ -49,11 +49,19 @@ final class LookAndFeelFacts {
     /** Every default's key, with the value where it does not depend on the installed fonts. */
     static void defaults(ContractFacts facts, UIDefaults defaults, String... ignored) {
         TreeMap<String, String> values = new TreeMap<>();
+        // On Linux the JDK asks fontconfig for Nimbus's font and gets an installed one, such as DejaVu Sans;
+        // on Windows, and always in the shadow, it is SansSerif. Only the JDK's own facts are translated.
+        Font platform = facts.shadow() ? null : defaults.getFont("defaultFont");
         for (Object key : defaults.keySet().toArray()) {
             String name = String.valueOf(key);
             boolean skip = key instanceof Class || name.contains("@");
             for (String prefix : ignored) skip |= name.matches(prefix);
-            if (!skip) values.put(name, value(defaults.get(key)));
+            if (skip) continue;
+            Object value = defaults.get(key);
+            if (platform != null && value instanceof Font && ((Font) value).getName().equals(platform.getName())) {
+                value = new Font(Font.SANS_SERIF, ((Font) value).getStyle(), ((Font) value).getSize());
+            }
+            values.put(name, value(value));
         }
         for (Map.Entry<String, String> e : values.entrySet()) facts.fact("default " + e.getKey(), e.getValue());
     }
