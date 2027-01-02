@@ -533,7 +533,7 @@ public final class SystemFlavorMap implements FlavorMap, FlavorTable {
      * @return <code>true</code> if the <code>String</code> is encoded;
      *         <code>false</code> otherwise
      */
-    public static boolean isJavaMIMETypeEncoded(String str) {
+    private static boolean isJavaMIMETypeEncoded(String str) {
         return (str != null && str.startsWith(JavaMIME, 0));
     }
 

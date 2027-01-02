@@ -90,6 +90,13 @@ import net.runelite.awt.impl.SwingDragSupport;
 @SuppressWarnings("serial")
 public class TransferHandler implements Serializable {
 
+    /** An interface to tag things with a {@code getTransferHandler} method. */
+    interface HasGetTransferHandler {
+
+        /** Returns the {@code TransferHandler}, or {@code null}. */
+        TransferHandler getTransferHandler();
+    }
+
     /** An <code>int</code> representing no transfer action. */
     public static final int NONE = DnDConstants.ACTION_NONE;
 

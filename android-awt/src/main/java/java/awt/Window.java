@@ -1,32 +1,26 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1995, 2017, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package java.awt;
 
@@ -574,7 +568,12 @@ public class Window extends Container implements javax.accessibility.Accessible 
         }
         try { validate(); } catch (Throwable ignored) {}
     }
-    public void show() { setVisible(true); }
+    @Deprecated
+    @Override public void show() { super.show(); }
+
+    @Deprecated
+    @Override public void hide() { super.hide(); }
+
     public void dispose() {
         setVisible(false);
         for (Window child : getOwnedWindows()) child.dispose();
@@ -591,10 +590,13 @@ public class Window extends Container implements javax.accessibility.Accessible 
     boolean hasHostPeer() { return hostPeer && !disposed; }
 
     @Override
-    public void setVisible(boolean v) {
+    public void setVisible(boolean b) { super.setVisible(b); }
+
+    @Override
+    void changeVisible(boolean v) {
         boolean wasVisible = isVisible();
         if (v) { disposed = false; hostPeer = true; }
-        super.setVisible(v);
+        super.changeVisible(v);
         // Every Swing top-level reaches the host, which picks what it presents: SwingDialogs skips
         // RuneLite's ContainableFrame and SplashScreen (the main activity draws those full-screen)
         // and gives plugin JFrames, JDialogs and JWindows a host window.
@@ -690,17 +692,17 @@ public class Window extends Container implements javax.accessibility.Accessible 
     /** Deliberate no-op: the activity stacks host windows in show order and cannot lower one. */
     public void toBack() {}
 
-    public void addWindowListener(java.awt.event.WindowListener l) { if (l != null) windowListeners.add(l); }
+    public void addWindowListener(java.awt.event.WindowListener l) { if (l != null) { newEventsOnly = true; windowListeners.add(l); } }
     public void removeWindowListener(java.awt.event.WindowListener l) { windowListeners.remove(l); }
     public java.awt.event.WindowListener[] getWindowListeners() { return windowListeners.toArray(new java.awt.event.WindowListener[0]); }
-    public void addWindowFocusListener(java.awt.event.WindowFocusListener l) { if (l != null) windowFocusListeners.add(l); }
+    public void addWindowFocusListener(java.awt.event.WindowFocusListener l) { if (l != null) { newEventsOnly = true; windowFocusListeners.add(l); } }
     public void removeWindowFocusListener(java.awt.event.WindowFocusListener l) { windowFocusListeners.remove(l); }
     public java.awt.event.WindowFocusListener[] getWindowFocusListeners() { return windowFocusListeners.toArray(new java.awt.event.WindowFocusListener[0]); }
-    public void addWindowStateListener(java.awt.event.WindowStateListener l) { if (l != null) windowStateListeners.add(l); }
+    public void addWindowStateListener(java.awt.event.WindowStateListener l) { if (l != null) { newEventsOnly = true; windowStateListeners.add(l); } }
     public void removeWindowStateListener(java.awt.event.WindowStateListener l) { windowStateListeners.remove(l); }
     public java.awt.event.WindowStateListener[] getWindowStateListeners() { return windowStateListeners.toArray(new java.awt.event.WindowStateListener[0]); }
-    @Override boolean eventEnabled(AWTEvent event) {
-        switch (event.getID()) {
+    @Override boolean eventTypeEnabled(int id) {
+        switch (id) {
             case java.awt.event.WindowEvent.WINDOW_OPENED:
             case java.awt.event.WindowEvent.WINDOW_CLOSING:
             case java.awt.event.WindowEvent.WINDOW_CLOSED:
@@ -718,7 +720,7 @@ public class Window extends Container implements javax.accessibility.Accessible 
                 if ((eventMask & AWTEvent.WINDOW_STATE_EVENT_MASK) != 0 || !windowStateListeners.isEmpty()) return true;
                 return false;
             default:
-                return super.eventEnabled(event);
+                return super.eventTypeEnabled(id);
         }
     }
     @Override protected void processEvent(AWTEvent event) {
@@ -933,5 +935,51 @@ public class Window extends Container implements javax.accessibility.Accessible 
             }
             return states;
         }
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1
+     * replaced by {@code dispatchEvent(AWTEvent)}.
+     */
+    @Deprecated
+    public boolean postEvent(Event e) {
+        if (handleEvent(e)) {
+            e.consume();
+            return true;
+        }
+        return false;
+    }
+
+    /** Applet warning banner: there is no security manager to ask for one, so always null. */
+    public final String getWarningString() { return null; }
+
+    /**
+     * Creates a new strategy for multi-buffering on this component, the best one available for
+     * {@code numBuffers}: blitting, since page flipping is not.
+     */
+    public void createBufferStrategy(int numBuffers) {
+        ImageCapabilities image = new ImageCapabilities(false);
+        try {
+            createBufferStrategy(numBuffers, new BufferCapabilities(image, image, null));
+        } catch (AWTException e) {
+            throw new InternalError("Could not create a buffer strategy", e); // blitting is always available
+        }
+    }
+
+    public void createBufferStrategy(int numBuffers, BufferCapabilities caps) throws AWTException {
+        if (numBuffers < 1) throw new IllegalArgumentException("Number of buffers must be at least 1");
+        if (caps == null) throw new IllegalArgumentException("No capabilities specified");
+        if (bufferStrategy != null) bufferStrategy.dispose();
+        bufferStrategy = caps.isPageFlipping() ? new FlipBufferStrategy(numBuffers, caps) : new BltBufferStrategy(numBuffers, caps);
+    }
+
+    /** Returns the {@code BufferStrategy} used by this component, or null if none has been created. */
+    public java.awt.image.BufferStrategy getBufferStrategy() { return bufferStrategy; }
+
+    /** The children, then the last frame an application showed through a buffer strategy. */
+    @Override
+    public void paint(Graphics g) {
+        super.paint(g);
+        if (bufferStrategy instanceof BltBufferStrategy) ((BltBufferStrategy) bufferStrategy).paintFront(g);
     }
 }

@@ -228,10 +228,10 @@ public class TestSwingPanelHost {
             check(grid.getComponent(i).getY() == i * 30, "grid rows do not overlap");
         }
         System.out.println("PASS: GridBag preferred size, weighted width, nonoverlapping rows");
-        Class<?> html = Class.forName("javax.swing.HtmlTextRenderer");
-        Method parse = html.getDeclaredMethod("parse", String.class); parse.setAccessible(true);
-        parse.invoke(null, "<html><body><span style='color:#ff0000'>Gained:</span> 100</body></html>");
-        parse.invoke(null, "<html><body style='text-align:center'>You have not gained experience yet.</body></html>");
+        check(new JLabel("<html><body><span style='color:#ff0000'>Gained:</span> 100</body></html>").getPreferredSize().width > 20,
+            "styled HTML label has a width");
+        check(new JLabel("<html><body style='text-align:center'>You have not gained experience yet.</body></html>").getPreferredSize().height > 5,
+            "centred HTML label has a height");
         JPanel border = new JPanel(new BorderLayout());
         border.setBorder(new javax.swing.border.EmptyBorder(4, 4, 4, 4));
         JPanel center = new JPanel(); center.setPreferredSize(new Dimension(20, 30)); border.add(center);

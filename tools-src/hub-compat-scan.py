@@ -82,7 +82,12 @@ DEFAULT_LIBS = [
     ('net.runelite.arn', 'http-api'),
     ('ch.qos.logback', 'logback-classic'),
     ('ch.qos.logback', 'logback-core'),
+    # The app ships it for plugins, as it does H2, whose trimmed jar is a build output
+    # (find_android_h2).
+    ('org.xerial', 'sqlite-jdbc'),
 ]
+# Libraries whose classes are in a classified jar.
+LIB_CLASSIFIERS = {('org.xerial', 'sqlite-jdbc'): 'without-natives'}
 
 # Invokedynamic bootstraps D8 desugars away; android.jar has no such classes, the dex
 # never references them.
@@ -325,6 +330,24 @@ def _lookup_member(get, owner, name, desc, field, seen):
     return False
 
 
+_RETARGET_TABLE = os.path.join(ROOT, 'android', 'src', 'androidMain', 'java', 'net', 'runelite', 'mp',
+                               'compat', 'jdk', 'JdkRetargets.java')
+_RETARGETED = None
+
+
+def retargeted_members():
+    """(owner, name, descriptor) of every JdkRetargets row: PluginDexer rewrites those calls to the
+    app's shims, so a plugin never links the member itself."""
+    global _RETARGETED
+    if _RETARGETED is None:
+        with open(_RETARGET_TABLE, encoding='utf8') as fh:
+            rows = re.findall(r'on(?:Static|Virtual|Interface)\("([^"]+)", "([^"]+)", "([^"]+)"', fh.read())
+        if not rows:
+            raise SystemExit('no rows parsed from %s; keep the one-call-per-row shape' % _RETARGET_TABLE)
+        _RETARGETED = frozenset(rows)
+    return _RETARGETED
+
+
 class Resolver(object):
     """Host surface plus the plugin's own classes. The host is searched first because the
     plugin's DexClassLoader is parent-first: a library the plugin shades is shadowed by
@@ -444,6 +467,8 @@ def unresolved_references(surface, classes):
         for tag, owner, name, desc in c.member_refs:
             field = tag == 9
             if resolver.has_member(owner, name, desc, field):
+                continue
+            if not field and (owner, name, desc) in retargeted_members():
                 continue
             element = _ref_class(owner) if owner.startswith('[') else owner
             missing = element is not None and not resolver.has_class(element)
@@ -747,17 +772,25 @@ def pinned_lib_versions():
     return pins
 
 
+def find_android_h2():
+    """The app's H2 without its desktop integrations (:android:androidH2)."""
+    path = os.path.join(ROOT, 'android', 'build', 'android-h2', 'h2-android.jar')
+    return path if os.path.exists(path) else None
+
+
 def find_gradle_lib(group, artifact, version=None, gradle_home=None):
     gradle_home = gradle_home or os.path.join(os.path.expanduser('~'), '.gradle')
     base = os.path.join(gradle_home, 'caches', 'modules-2', 'files-2.1', group, artifact)
-    pattern = '%s-%s.jar' % (artifact, version) if version else '%s-*.jar' % artifact
+    classifier = LIB_CLASSIFIERS.get((group, artifact))
+    tail = '-%s' % classifier if classifier else ''
+    pattern = '%s-%s%s.jar' % (artifact, version or '*', tail)
     hits = [p for p in glob.glob(os.path.join(base, '*', '*', pattern))
             if not re.search(r'-(sources|javadoc)\.jar$', p)]
     if not hits:
         return None
     if version:
         return hits[0]
-    return _newest(hits, r'^%s-(.+)\.jar$' % re.escape(artifact))
+    return _newest(hits, r'^%s-(.+)%s\.jar$' % (re.escape(artifact), re.escape(tail)))
 
 
 DEFAULT_DEPENDENCY_REPORT = os.path.join(ROOT, 'build', 'hub-compat', 'releaseRuntimeClasspath.txt')
@@ -818,8 +851,9 @@ def surface_fingerprint(sources):
     """Changes whenever the host surface or this script does, so cached per-plugin scans
     are reused only while their answers would be identical."""
     h = hashlib.sha1()
-    with open(os.path.abspath(__file__), 'rb') as fh:
-        h.update(fh.read())
+    for script in (os.path.abspath(__file__), _RETARGET_TABLE):
+        with open(script, 'rb') as fh:
+            h.update(fh.read())
     for s in sources:
         h.update(s.encode('utf8'))
         if os.path.isdir(s):
@@ -1127,6 +1161,8 @@ SHIMS = [
     ('java/util/concurrent/ConcurrentHashMap', 'keySet', _RETARGET + 'JdkConcurrent (client + hub jars)'),
     ('java/lang/invoke/MethodHandles', 'privateLookupIn', _RETARGET + 'JdkInvoke (client + hub jars)'),
     ('java/lang/ProcessHandle$Info', 'command', _RETARGET + 'JdkProcess (client + hub jars)'),
+    ('java/lang/Process', 'onExit', _RETARGET + 'JdkProcess (client + hub jars)'),
+    ('java/lang/Process', 'pid', _RETARGET + 'JdkProcess (client + hub jars)'),
 ] + [
     ('java/util/regex/Matcher', member, _RETARGET + 'JdkRegex (client); hub jars relocate to net.runelite.mp.compat.regex')
     for member in ('appendReplacement', 'appendTail', 'replaceAll', 'replaceFirst', 'results')
@@ -1947,6 +1983,11 @@ def resolve_sources(args):
             sys.stderr.write('warning: no dependency report (%s); host library versions come from '
                              'the build-script pins and the gradle cache\n' % DEFAULT_DEPENDENCY_REPORT)
         libs += default_libs(report)
+        h2 = find_android_h2()
+        if h2:
+            libs.append(h2)
+        else:
+            sys.stderr.write('warning: no h2-android.jar (run :android:androidH2); plugins that bundle H2 report its gaps\n')
     for lib in libs:
         add(lib, lib)
     return sources

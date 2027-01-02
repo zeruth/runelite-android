@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2021, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,31 +26,71 @@
 package javax.swing;
 
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Insets;
+import java.awt.LayoutManager;
+import java.awt.LayoutManager2;
+import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
-import javax.swing.plaf.ComponentUI;
+import java.io.IOException;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+
+import javax.accessibility.Accessible;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
 import javax.swing.plaf.ToolBarUI;
+import javax.swing.plaf.UIResource;
 
 /**
  * <code>JToolBar</code> provides a component that is useful for
  * displaying commonly used <code>Action</code>s or controls.
+ * For examples and information on using tool bars see
+ * <a href="https://docs.oracle.com/javase/tutorial/uiswing/components/toolbar.html">How to Use Tool Bars</a>,
+ * a section in <em>The Java Tutorial</em>.
  *
- * <p>The shadow port keeps the 8u properties, their bound events and the
- * orientation checks. The look and feel's ToolBarUI (BasicToolBarUI or a
- * subclass) is installed when one is mapped; floating is off, so the bar
- * cannot be dragged off into a floating window. The bar lays its children
- * out with a <code>BoxLayout</code> along its orientation, which is what 8u's
- * DefaultToolBarLayout does.
+ * <p>
+ * With most look and feels,
+ * the user can drag out a tool bar into a separate window
+ * (unless the <code>floatable</code> property is set to <code>false</code>).
+ * For drag-out to work correctly, it is recommended that you add
+ * <code>JToolBar</code> instances to one of the four "sides" of a
+ * container whose layout manager is a <code>BorderLayout</code>,
+ * and do not add children to any of the other four "sides".
+ * <p>
+ * <strong>Warning:</strong> Swing is not thread safe. For more
+ * information see <a
+ * href="package-summary.html#threading">Swing's Threading
+ * Policy</a>.
+ * <p>
+ * <strong>Warning:</strong>
+ * Serialized objects of this class will not be compatible with
+ * future Swing releases. The current serialization support is
+ * appropriate for short term storage or RMI between applications running
+ * the same version of Swing.  As of 1.4, support for long term storage
+ * of all JavaBeans
+ * has been added to the <code>java.beans</code> package.
+ * Please see {@link java.beans.XMLEncoder}.
  *
  * @author Georges Saab
  * @author Jeff Shapiro
  * @see Action
+ * @since 1.2
  */
+@SwingContainer
 @SuppressWarnings("serial") // Same-version serialization only
-public class JToolBar extends JComponent implements SwingConstants
+public class JToolBar extends JComponent implements SwingConstants, Accessible
 {
+    /**
+     * @see #getUIClassID
+     * @see #readObject
+     */
+    private static final String uiClassID = "ToolBarUI";
+
     private    boolean   paintBorder              = true;
     private    Insets    margin                   = null;
     private    boolean   floatable                = true;
@@ -102,31 +142,23 @@ public class JToolBar extends JComponent implements SwingConstants
      *          <code>HORIZONTAL</code> nor <code>VERTICAL</code>
      * @since 1.3
      */
-    public JToolBar( String name , int orientation)
-    {
+    public JToolBar( String name , int orientation) {
         setName(name);
         checkOrientation( orientation );
 
         this.orientation = orientation;
-        setLayout(new BoxLayout(this, orientation == VERTICAL ? BoxLayout.PAGE_AXIS : BoxLayout.LINE_AXIS));
-        setOpaque(true);
-        updateUI();
-    }
+        DefaultToolBarLayout layout =  new DefaultToolBarLayout( orientation );
+        setLayout( layout );
 
-    /**
-     * Returns the name of the L&amp;F class that renders this component.
-     *
-     * @return the string "ToolBarUI"
-     */
-    public String getUIClassID() {
-        return "ToolBarUI";
+        addPropertyChangeListener( layout );
+
+        updateUI();
     }
 
     /**
      * Returns the tool bar's current UI.
      *
-     * @return the tool bar's current UI, or <code>null</code> when the look and
-     *         feel maps no "ToolBarUI"
+     * @return the tool bar's current UI.
      * @see #setUI
      */
     public ToolBarUI getUI() {
@@ -145,25 +177,35 @@ public class JToolBar extends JComponent implements SwingConstants
 
     /**
      * Notification from the <code>UIFactory</code> that the L&amp;F has changed.
-     * The shadow's default look and feel maps no "ToolBarUI", so the bar then
-     * keeps no delegate and paints as a plain container; a look and feel that
-     * maps one (FlatLaf's <code>FlatToolBarUI</code> over
-     * <code>BasicToolBarUI</code>) installs it.
+     * Called to replace the UI with the latest version from the
+     * <code>UIFactory</code>.
      *
      * @see JComponent#updateUI
      */
     public void updateUI() {
-        // UIDefaults.getUI prints an error and a stack trace for an unmapped
-        // class ID; the shadow's default look and feel maps none for tool bars.
-        if (UIManager.get(getUIClassID()) == null) {
-            return;
-        }
-        ComponentUI delegate = UIManager.getUI(this);
-        if (delegate instanceof ToolBarUI) {
-            setUI((ToolBarUI)delegate);
+        setUI((ToolBarUI)UIManager.getUI(this));
+        // GTKLookAndFeel installs a different LayoutManager, and sets it
+        // to null after changing the look and feel, so, install the default
+        // if the LayoutManager is null.
+        if (getLayout() == null) {
+            setLayout(new DefaultToolBarLayout(getOrientation()));
         }
         invalidate();
     }
+
+
+
+    /**
+     * Returns the name of the L&amp;F class that renders this component.
+     *
+     * @return the string "ToolBarUI"
+     * @see JComponent#getUIClassID
+     * @see UIDefaults#getUI
+     */
+    public String getUIClassID() {
+        return uiClassID;
+    }
+
 
     /**
      * Returns the index of the specified component.
@@ -204,10 +246,16 @@ public class JToolBar extends JComponent implements SwingConstants
      /**
       * Sets the margin between the tool bar's border and
       * its buttons. Setting to <code>null</code> causes the tool bar to
-      * use the default margins.
+      * use the default margins. The tool bar's default <code>Border</code>
+      * object uses this value to create the proper margin.
+      * However, if a non-default border is set on the tool bar,
+      * it is that <code>Border</code> object's responsibility to create the
+      * appropriate margin space (otherwise this property will
+      * effectively be ignored).
       *
       * @param m an <code>Insets</code> object that defines the space
       *         between the border and the buttons
+      * @see Insets
       */
      public void setMargin(Insets m)
      {
@@ -223,6 +271,7 @@ public class JToolBar extends JComponent implements SwingConstants
       * its buttons.
       *
       * @return an <code>Insets</code> object containing the margin values
+      * @see Insets
       */
      public Insets getMargin()
      {
@@ -237,6 +286,7 @@ public class JToolBar extends JComponent implements SwingConstants
       * Gets the <code>borderPainted</code> property.
       *
       * @return the value of the <code>borderPainted</code> property
+      * @see #setBorderPainted
       */
      public boolean isBorderPainted()
      {
@@ -248,8 +298,11 @@ public class JToolBar extends JComponent implements SwingConstants
       * Sets the <code>borderPainted</code> property, which is
       * <code>true</code> if the border should be painted.
       * The default value for this property is <code>true</code>.
+      * Some look and feels might not implement painted borders;
+      * they will ignore this property.
       *
       * @param b if true, the border is painted
+      * @see #isBorderPainted
       */
      public void setBorderPainted(boolean b)
      {
@@ -269,6 +322,8 @@ public class JToolBar extends JComponent implements SwingConstants
       *
       * @param g  the <code>Graphics</code> context in which the painting
       *         is done
+      * @see JComponent#paint
+      * @see JComponent#setBorder
       */
      protected void paintBorder(Graphics g)
      {
@@ -282,6 +337,8 @@ public class JToolBar extends JComponent implements SwingConstants
      * Gets the <code>floatable</code> property.
      *
      * @return the value of the <code>floatable</code> property
+     *
+     * @see #setFloatable
      */
     public boolean isFloatable()
     {
@@ -295,9 +352,12 @@ public class JToolBar extends JComponent implements SwingConstants
       * dragged into a different position within the same container
       * or out into its own window.
       * The default value of this property is <code>true</code>.
+      * Some look and feels might not implement floatable tool bars;
+      * they will ignore this property.
       *
       * @param b if <code>true</code>, the tool bar can be moved;
       *          <code>false</code> otherwise
+      * @see #isFloatable
       */
     public void setFloatable( boolean b )
     {
@@ -318,6 +378,7 @@ public class JToolBar extends JComponent implements SwingConstants
      *
      * @return an integer representing the current orientation -- either
      *          <code>HORIZONTAL</code> or <code>VERTICAL</code>
+     * @see #setOrientation
      */
     public int getOrientation()
     {
@@ -334,6 +395,7 @@ public class JToolBar extends JComponent implements SwingConstants
      *                  <code>VERTICAL</code>
      * @exception IllegalArgumentException if orientation is neither
      *          <code>HORIZONTAL</code> nor <code>VERTICAL</code>
+     * @see #getOrientation
      */
     public void setOrientation( int o )
     {
@@ -344,7 +406,6 @@ public class JToolBar extends JComponent implements SwingConstants
             int old = orientation;
             orientation = o;
 
-            setLayout(new BoxLayout(this, o == VERTICAL ? BoxLayout.PAGE_AXIS : BoxLayout.LINE_AXIS));
             firePropertyChange("orientation", old, o);
             revalidate();
             repaint();
@@ -356,6 +417,9 @@ public class JToolBar extends JComponent implements SwingConstants
      * then the border of the toolbar buttons will be drawn only when the
      * mouse pointer hovers over them. The default value of this property
      * is false.
+     * <p>
+     * The implementation of a look and feel may choose to ignore this
+     * property.
      *
      * @param rollover true for rollover toolbar buttons; otherwise false
      * @since 1.4
@@ -461,40 +525,42 @@ public class JToolBar extends JComponent implements SwingConstants
      * or <code>null</code> if the default
      * property change listener for the control is desired.
      *
-     * @return <code>null</code>
+     * @param b a {@code JButton}
+     * @return {@code null}
      */
     protected PropertyChangeListener createActionChangeListener(JButton b) {
         return null;
     }
 
     /**
-     * Returns a string representation of this <code>JToolBar</code>.
+     * If a <code>JButton</code> is being added, it is initially
+     * set to be disabled.
      *
-     * @return  a string representation of this <code>JToolBar</code>.
+     * @param comp  the component to be enhanced
+     * @param constraints  the constraints to be enforced on the component
+     * @param index the index of the component
+     *
      */
-    protected String paramString() {
-        String paintBorderString = (paintBorder ?
-                                    "true" : "false");
-        String marginString = (margin != null ?
-                               margin.toString() : "");
-        String floatableString = (floatable ?
-                                  "true" : "false");
-        String orientationString = (orientation == HORIZONTAL ?
-                                    "HORIZONTAL" : "VERTICAL");
-
-        // The shadow Component has no paramString; the bounds stand in for its prefix.
-        return getX() + "," + getY() + "," + getWidth() + "x" + getHeight() +
-        ",floatable=" + floatableString +
-        ",margin=" + marginString +
-        ",orientation=" + orientationString +
-        ",paintBorder=" + paintBorderString;
+    protected void addImpl(Component comp, Object constraints, int index) {
+        if (comp instanceof Separator) {
+            if (getOrientation() == VERTICAL) {
+                ( (Separator)comp ).setOrientation(JSeparator.HORIZONTAL);
+            } else {
+                ( (Separator)comp ).setOrientation(JSeparator.VERTICAL);
+            }
+        }
+        super.addImpl(comp, constraints, index);
+        if (comp instanceof JButton) {
+            ((JButton)comp).setDefaultCapable(false);
+        }
     }
+
 
     /**
      * A toolbar-specific separator. An object with dimension but
      * no contents used to divide buttons on a tool bar into groups.
      */
-    static public class Separator extends JSeparator
+    public static class Separator extends JSeparator
     {
         private Dimension separatorSize;
 
@@ -522,6 +588,8 @@ public class JToolBar extends JComponent implements SwingConstants
          * Returns the name of the L&amp;F class that renders this component.
          *
          * @return the string "ToolBarSeparatorUI"
+         * @see JComponent#getUIClassID
+         * @see UIDefaults#getUI
          */
         public String getUIClassID()
         {
@@ -535,12 +603,10 @@ public class JToolBar extends JComponent implements SwingConstants
          */
         public void setSeparatorSize( Dimension size )
         {
-            // 8u calls super.updateUI() for a null size so the delegate supplies the
-            // default; the shadow has no ToolBarSeparatorUI to load, and JSeparator's
-            // own preferred size is that default.
-            if (size != null)
-            {
+            if (size != null) {
                 separatorSize = size;
+            } else {
+                super.updateUI();
             }
             this.invalidate();
         }
@@ -601,4 +667,182 @@ public class JToolBar extends JComponent implements SwingConstants
             }
         }
     }
+
+
+    /**
+     * See <code>readObject</code> and <code>writeObject</code> in
+     * <code>JComponent</code> for more
+     * information about serialization in Swing.
+     */
+    private void writeObject(ObjectOutputStream s) throws IOException {
+        s.defaultWriteObject();
+        if (getUIClassID().equals(uiClassID)) {
+            byte count = JComponent.getWriteObjCounter(this);
+            JComponent.setWriteObjCounter(this, --count);
+            if (count == 0 && ui != null) {
+                ui.installUI(this);
+            }
+        }
+    }
+
+
+    /**
+     * Returns a string representation of this <code>JToolBar</code>.
+     * This method
+     * is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
+     *
+     * @return  a string representation of this <code>JToolBar</code>.
+     */
+    protected String paramString() {
+        String paintBorderString = (paintBorder ?
+                                    "true" : "false");
+        String marginString = (margin != null ?
+                               margin.toString() : "");
+        String floatableString = (floatable ?
+                                  "true" : "false");
+        String orientationString = (orientation == HORIZONTAL ?
+                                    "HORIZONTAL" : "VERTICAL");
+
+        return super.paramString() +
+        ",floatable=" + floatableString +
+        ",margin=" + marginString +
+        ",orientation=" + orientationString +
+        ",paintBorder=" + paintBorderString;
+    }
+
+
+    private class DefaultToolBarLayout
+        implements LayoutManager2, Serializable, PropertyChangeListener, UIResource {
+
+        BoxLayout lm;
+
+        DefaultToolBarLayout(int orientation) {
+            if (orientation == JToolBar.VERTICAL) {
+                lm = new BoxLayout(JToolBar.this, BoxLayout.PAGE_AXIS);
+            } else {
+                lm = new BoxLayout(JToolBar.this, BoxLayout.LINE_AXIS);
+            }
+        }
+
+        public void addLayoutComponent(String name, Component comp) {
+            lm.addLayoutComponent(name, comp);
+        }
+
+        public void addLayoutComponent(Component comp, Object constraints) {
+            lm.addLayoutComponent(comp, constraints);
+        }
+
+        public void removeLayoutComponent(Component comp) {
+            lm.removeLayoutComponent(comp);
+        }
+
+        public Dimension preferredLayoutSize(Container target) {
+            return lm.preferredLayoutSize(target);
+        }
+
+        public Dimension minimumLayoutSize(Container target) {
+            return lm.minimumLayoutSize(target);
+        }
+
+        public Dimension maximumLayoutSize(Container target) {
+            return lm.maximumLayoutSize(target);
+        }
+
+        public void layoutContainer(Container target) {
+            lm.layoutContainer(target);
+        }
+
+        public float getLayoutAlignmentX(Container target) {
+            return lm.getLayoutAlignmentX(target);
+        }
+
+        public float getLayoutAlignmentY(Container target) {
+            return lm.getLayoutAlignmentY(target);
+        }
+
+        public void invalidateLayout(Container target) {
+            lm.invalidateLayout(target);
+        }
+
+        public void propertyChange(PropertyChangeEvent e) {
+            String name = e.getPropertyName();
+            if( name.equals("orientation") ) {
+                int o = ((Integer)e.getNewValue()).intValue();
+
+                if (o == JToolBar.VERTICAL)
+                    lm = new BoxLayout(JToolBar.this, BoxLayout.PAGE_AXIS);
+                else {
+                    lm = new BoxLayout(JToolBar.this, BoxLayout.LINE_AXIS);
+                }
+            }
+        }
+    }
+
+
+    public void setLayout(LayoutManager mgr) {
+        LayoutManager oldMgr = getLayout();
+        if (oldMgr instanceof PropertyChangeListener) {
+            removePropertyChangeListener((PropertyChangeListener)oldMgr);
+        }
+        super.setLayout(mgr);
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+    /**
+     * Gets the AccessibleContext associated with this JToolBar.
+     * For tool bars, the AccessibleContext takes the form of an
+     * AccessibleJToolBar.
+     * A new AccessibleJToolBar instance is created if necessary.
+     *
+     * @return an AccessibleJToolBar that serves as the
+     *         AccessibleContext of this JToolBar
+     */
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleJToolBar();
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * This class implements accessibility support for the
+     * <code>JToolBar</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to toolbar user-interface elements.
+     */
+    protected class AccessibleJToolBar extends AccessibleJComponent {
+
+        /**
+         * Constructs an {@code AccessibleJToolBar}.
+         */
+        protected AccessibleJToolBar() {}
+
+        /**
+         * Get the state of this object.
+         *
+         * @return an instance of AccessibleStateSet containing the current
+         * state set of the object
+         * @see AccessibleState
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            // FIXME:  [[[WDW - need to add orientation from BoxLayout]]]
+            // FIXME:  [[[WDW - need to do SELECTABLE if SelectionModel is added]]]
+            return states;
+        }
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of the object
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.TOOL_BAR;
+        }
+    } // inner class AccessibleJToolBar
 }

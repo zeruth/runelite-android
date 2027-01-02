@@ -349,4 +349,6 @@ public class Canvas extends Component implements javax.accessibility.Accessible 
 
     @Override
     public void update(Graphics g) { paint(g); }
+
+    boolean postsOldMouseEvents() { return true; }
 }

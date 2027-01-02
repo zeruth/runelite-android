@@ -1359,7 +1359,9 @@ internal class SwingPanelView(context: Context, private val panelKey: String, pr
         private const val STYLED_BUTTON_KEY = "runelite.mp.buttonChromeStyled"
 
         /**
-         * Matches desktop RuneLiteLAF button styling while Android Swing uses BasicButtonUI:
+         * Only for a button without a FlatLaf delegate. RuneLiteLAF styles its own buttons, this class
+         * and the iconButton style included; one on a Basic delegate (the look and feel failed to
+         * install) gets the desktop's look from here:
          * - Buttons marked `FlatLaf.styleClass=iconButton` (via `SwingUtil.removeButtonDecorations`)
          *   become borderless transparent icon buttons with `legacyIconButton` insets when requested.
          * - Standard `JButton` / `JToggleButton` controls still carrying BasicLookAndFeel's 3D bevel
@@ -1368,7 +1370,7 @@ internal class SwingPanelView(context: Context, private val panelKey: String, pr
         fun applyRuneLiteButtonChrome(root: Component) {
             if (root is JButton || (root is JToggleButton && root !is JCheckBox && root !is JRadioButton)) {
                 val btn = root as AbstractButton
-                if (btn.getClientProperty(STYLED_BUTTON_KEY) != true) {
+                if (btn.ui !is com.formdev.flatlaf.ui.FlatButtonUI && btn.getClientProperty(STYLED_BUTTON_KEY) != true) {
                     btn.putClientProperty(STYLED_BUTTON_KEY, true)
                     val styleClass = btn.getClientProperty("FlatLaf.styleClass") as? String
                     if (styleClass != null && styleClass.contains("iconButton")) {

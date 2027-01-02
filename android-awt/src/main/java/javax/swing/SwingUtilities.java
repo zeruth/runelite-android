@@ -24,6 +24,13 @@
  */
 package javax.swing;
 
+import java.awt.dnd.DropTarget;
+
+import java.awt.Image;
+import javax.accessibility.AccessibleStateSet;
+import sun.awt.AppContext;
+import sun.reflect.misc.ReflectUtil;
+
 import java.applet.Applet;
 import java.awt.Component;
 import java.awt.Container;
@@ -1706,5 +1713,135 @@ public class SwingUtilities implements SwingConstants {
             view = ((JLayer) view).getView();
         }
         return view;
+    }
+
+    /**
+     * Get the state of this object. <p>
+     *
+     * Note: as of the Java 2 platform v1.3, it is recommended that developers call
+     * Component.AccessibleAWTComponent.getAccessibleIndexInParent() instead
+     * of using this method.
+     *
+     * @return an instance of AccessibleStateSet containing the current state
+     * set of the object
+     * @see AccessibleState
+     */
+    public static AccessibleStateSet getAccessibleStateSet(Component c) {
+        return c.getAccessibleContext().getAccessibleStateSet();
+    }
+
+    /* Don't make these AppContext accessors public or protected --
+     * since AppContext is in sun.awt in 1.2, we shouldn't expose it
+     * even indirectly with a public API.
+     */
+    // REMIND(aim): phase out use of 4 methods below since they
+    // are just private covers for AWT methods (?)
+
+    static Object appContextGet(Object key) {
+        return AppContext.getAppContext().get(key);
+    }
+
+    static void appContextPut(Object key, Object value) {
+        AppContext.getAppContext().put(key, value);
+    }
+
+    static void appContextRemove(Object key) {
+        AppContext.getAppContext().remove(key);
+    }
+
+    static Class<?> loadSystemClass(String className) throws ClassNotFoundException {
+        ReflectUtil.checkPackageAccess(className);
+        return Class.forName(className, true, Thread.currentThread().
+                             getContextClassLoader());
+    }
+
+   /*
+     * Convenience function for determining ComponentOrientation.  Helps us
+     * avoid having Munge directives throughout the code.
+     */
+    static boolean isLeftToRight( Component c ) {
+        return c.getComponentOrientation().isLeftToRight();
+    }
+
+    /**
+     * Returns true if the Icon <code>icon</code> is an instance of
+     * ImageIcon, and the image it contains is the same as <code>image</code>.
+     */
+    static boolean doesIconReferenceImage(Icon icon, Image image) {
+        Image iconImage = (icon != null && (icon instanceof ImageIcon)) ?
+                           ((ImageIcon)icon).getImage() : null;
+        return (iconImage == image);
+    }
+
+    /**
+     * Returns index of the first occurrence of <code>mnemonic</code>
+     * within string <code>text</code>. Matching algorithm is not
+     * case-sensitive.
+     *
+     * @param text The text to search through, may be {@code null}
+     * @param mnemonic The mnemonic to find the character for.
+     * @return index into the string if exists, otherwise -1
+     */
+    static int findDisplayedMnemonicIndex(String text, int mnemonic) {
+        if (text == null || mnemonic == '\0') {
+            return -1;
+        }
+
+        char uc = Character.toUpperCase((char)mnemonic);
+        char lc = Character.toLowerCase((char)mnemonic);
+
+        int uci = text.indexOf(uc);
+        int lci = text.indexOf(lc);
+
+        if (uci == -1) {
+            return lci;
+        } else if(lci == -1) {
+            return uci;
+        } else {
+            return (lci < uci) ? lci : uci;
+        }
+    }
+
+    /**
+     * Indicates if we should change the drop target when a
+     * {@code TransferHandler} is set.
+     */
+    private static boolean suppressDropSupport;
+
+    /**
+     * Indiciates if we've checked the system property for suppressing
+     * drop support.
+     */
+    private static boolean checkedSuppressDropSupport;
+
+    /**
+     * Returns true if <code>setTransferHandler</code> should change the
+     * <code>DropTarget</code>.
+     */
+    private static boolean getSuppressDropTarget() {
+        if (!checkedSuppressDropSupport) {
+            suppressDropSupport = Boolean.getBoolean("suppressSwingDropSupport");
+            checkedSuppressDropSupport = true;
+        }
+        return suppressDropSupport;
+    }
+
+    /**
+     * Installs a {@code DropTarget} on the component as necessary for a
+     * {@code TransferHandler} change.
+     */
+    static void installSwingDropTargetAsNecessary(Component c,
+                                                         TransferHandler t) {
+
+        if (!getSuppressDropTarget()) {
+            DropTarget dropHandler = c.getDropTarget();
+            if ((dropHandler == null) || (dropHandler instanceof UIResource)) {
+                if (t == null) {
+                    c.setDropTarget(null);
+                } else {
+                    c.setDropTarget(new TransferHandler.SwingDropTarget(c));
+                }
+            }
+        }
     }
 }

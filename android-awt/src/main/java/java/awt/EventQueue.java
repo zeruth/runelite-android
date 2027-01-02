@@ -1,32 +1,26 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1996, 2014, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package java.awt;
 
@@ -60,8 +54,87 @@ public class EventQueue {
      */
     public void postEvent(AWTEvent event) {
         if (event == null) throw new NullPointerException("event");
-        synchronized (this) { queue.addLast(event); notifyAll(); }
+        EventQueue next = nextQueue;
+        if (next != null) {
+            next.postEvent(event);
+            return;
+        }
+        synchronized (this) {
+            if (!coalesce(event)) queue.addLast(event);
+            notifyAll();
+        }
         EDT.execute(() -> runGuarded(this::dispatchNextPending));
+    }
+
+    /**
+     * Folds the event into a pending one of the same source and id when the source's class overrides
+     * {@link Component#coalesceEvents}, as the JDK does before it queues.
+     */
+    private boolean coalesce(AWTEvent event) {
+        if (!(event.getSource() instanceof Component) || queue.isEmpty()) return false;
+        Component source = (Component) event.getSource();
+        if (!Component.coalescingEnabled(source.getClass())) return false;
+        for (java.util.Iterator<AWTEvent> pending = queue.iterator(); pending.hasNext();) {
+            AWTEvent earlier = pending.next();
+            if (earlier.getSource() != source || earlier.getID() != event.getID()) continue;
+            AWTEvent merged = source.coalesceEvents(earlier, event);
+            if (merged == null) continue;
+            java.util.List<AWTEvent> all = new java.util.ArrayList<>(queue);
+            all.set(all.indexOf(earlier), merged);
+            queue.clear();
+            queue.addAll(all);
+            return true;
+        }
+        return false;
+    }
+
+    private static final Object PUSH_POP_LOCK = new Object();
+    private volatile EventQueue nextQueue, previousQueue;
+
+    /** The queue events go to now: the last one pushed on top of this one. */
+    final EventQueue top() {
+        EventQueue top = this;
+        for (EventQueue next = top.nextQueue; next != null; next = top.nextQueue) top = next;
+        return top;
+    }
+
+    /**
+     * Replaces the existing <code>EventQueue</code> with the specified one. Any pending events are
+     * transferred to the new <code>EventQueue</code> for processing by it.
+     */
+    public void push(EventQueue newEventQueue) {
+        if (newEventQueue == null) throw new NullPointerException("newEventQueue");
+        synchronized (PUSH_POP_LOCK) {
+            EventQueue top = top();
+            top.moveEventsTo(newEventQueue);
+            newEventQueue.previousQueue = top;
+            top.nextQueue = newEventQueue;
+        }
+    }
+
+    /**
+     * Stops dispatching events using this <code>EventQueue</code>. Any pending events are
+     * transferred to the previous <code>EventQueue</code> for processing.
+     *
+     * @exception java.util.EmptyStackException if no previous push was made on this <code>EventQueue</code>
+     */
+    protected void pop() throws java.util.EmptyStackException {
+        synchronized (PUSH_POP_LOCK) {
+            EventQueue top = top(), previous = top.previousQueue;
+            if (previous == null) throw new java.util.EmptyStackException();
+            top.previousQueue = null;
+            previous.nextQueue = null;
+            top.moveEventsTo(previous);
+        }
+    }
+
+    private void moveEventsTo(EventQueue target) {
+        java.util.List<AWTEvent> pending;
+        synchronized (this) {
+            pending = new java.util.ArrayList<>(queue);
+            queue.clear();
+        }
+        for (AWTEvent event : pending) target.postEvent(event);
     }
 
     private void dispatchNextPending() {
@@ -255,6 +328,11 @@ public class EventQueue {
     }
 
     private static void dispatchActive(ActiveEvent event) {
+        EventQueue top = Toolkit.getDefaultToolkit().getSystemEventQueue();
+        if (top != null && top.previousQueue != null) {
+            top.dispatchEvent((AWTEvent) event); // a pushed queue sees every task, as on the JDK
+            return;
+        }
         AWTEvent previous = beginDispatch((AWTEvent) event);
         try { event.dispatch(); } finally { endDispatch(previous); }
     }

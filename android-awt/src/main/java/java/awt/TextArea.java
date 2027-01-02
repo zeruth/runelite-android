@@ -24,6 +24,8 @@
  */
 package java.awt;
 
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
 import net.runelite.awt.impl.AwtWidgets;
 
 /**
@@ -587,5 +589,84 @@ public class TextArea extends TextComponent {
         return super.paramString() + ",rows=" + rows +
             ",columns=" + columns +
           ",scrollbarVisibility=" + sbVisStr;
+    }
+
+
+    /**
+     * This class implements accessibility support for the
+     * <code>TextArea</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to text area user-interface elements.
+     * @since 1.3
+     */
+    protected class AccessibleAWTTextArea extends AccessibleAWTTextComponent
+    {
+        /*
+         * JDK 1.3 serialVersionUID
+         */
+        private static final long serialVersionUID = 3472827823632144419L;
+
+        /**
+         * Gets the state set of this object.
+         *
+         * @return an instance of AccessibleStateSet describing the states
+         * of the object
+         * @see AccessibleStateSet
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            states.add(AccessibleState.MULTI_LINE);
+            return states;
+        }
+    }
+
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getPreferredSize()</code>.
+     */
+    @Deprecated
+    public Dimension preferredSize() {
+        synchronized (getTreeLock()) {
+            return ((rows > 0) && (columns > 0)) ?
+                        preferredSize(rows, columns) :
+                        super.preferredSize();
+        }
+    }
+
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getMinimumSize()</code>.
+     */
+    @Deprecated
+    public Dimension minimumSize() {
+        synchronized (getTreeLock()) {
+            return ((rows > 0) && (columns > 0)) ?
+                        minimumSize(rows, columns) :
+                        super.minimumSize();
+        }
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+
+    /**
+     * Returns the <code>AccessibleContext</code> associated with
+     * this <code>TextArea</code>. For text areas, the
+     * <code>AccessibleContext</code> takes the form of an
+     * <code>AccessibleAWTTextArea</code>.
+     * A new <code>AccessibleAWTTextArea</code> instance is created if necessary.
+     *
+     * @return an <code>AccessibleAWTTextArea</code> that serves as the
+     *         <code>AccessibleContext</code> of this <code>TextArea</code>
+     * @since 1.3
+     */
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleAWTTextArea();
+        }
+        return accessibleContext;
     }
 }

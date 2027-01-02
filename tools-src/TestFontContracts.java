@@ -53,8 +53,8 @@ public class TestFontContracts {
         check("ctor bad style is plain", Font.PLAIN, new Font("Serif", 7, 12).getStyle());
         check("ctor null name", "Default", new Font(null, Font.PLAIN, 12).getName());
         check("ctor WEIGHT", 2f, f.getAttributes().get(TextAttribute.WEIGHT));
-        check("ctor POSTURE", 0f, f.getAttributes().get(TextAttribute.POSTURE));
-        check("ctor SIZE", 12f, f.getAttributes().get(TextAttribute.SIZE));
+        check("ctor POSTURE: a default is left out", null, f.getAttributes().get(TextAttribute.POSTURE));
+        check("ctor SIZE: a default is left out", null, f.getAttributes().get(TextAttribute.SIZE));
         check("ctor FAMILY", "Serif", f.getAttributes().get(TextAttribute.FAMILY));
         check("equals", new Font("Serif", Font.BOLD, 12), f);
         check("hashCode", new Font("Serif", Font.BOLD, 12).hashCode(), f.hashCode());
@@ -165,7 +165,7 @@ public class TestFontContracts {
         } catch (UnsupportedOperationException expectedFailure) {
             immutable = true;
         }
-        check("getAttributes unmodifiable", true, immutable);
+        check("getAttributes is a copy the caller may change", false, immutable);
     }
 
     private static void decodeGrammar() {

@@ -1460,19 +1460,9 @@ public class BufferedImageGraphics2D extends Graphics2D {
     }
     @Override public void drawString(AttributedCharacterIterator it,int x,int y){drawString(it,(float)x,(float)y);}
     @Override public void drawString(AttributedCharacterIterator it,float x,float y){
-        java.util.Objects.requireNonNull(it);Font savedFont=font;Paint savedPaint=paint;Color savedColor=foreground;float cursor=x;
-        try{
-            int end=it.getEndIndex();
-            for(int start=it.getBeginIndex();start<end;){
-                it.setIndex(start);int limit=it.getRunLimit();java.util.Map<AttributedCharacterIterator.Attribute,Object> attrs=it.getAttributes();
-                Object specified=attrs.get(java.awt.font.TextAttribute.FONT);font=specified instanceof Font?(Font)specified:savedFont.deriveFont(attrs);
-                Object fg=attrs.get(java.awt.font.TextAttribute.FOREGROUND);setPaint(fg instanceof Paint?(Paint)fg:savedPaint);
-                StringBuilder text=new StringBuilder();for(int i=start;i<limit;i++){it.setIndex(i);text.append(it.current());}
-                String part=text.toString();float advance=BufferedImageFontMetrics.forFont(font).stringWidth(part);
-                Object bg=attrs.get(java.awt.font.TextAttribute.BACKGROUND);if(bg instanceof Paint){Paint runPaint=paint;setPaint((Paint)bg);fillRect((int)cursor,(int)(y-getFontMetrics().getAscent()),(int)Math.ceil(advance),getFontMetrics().getHeight());setPaint(runPaint);}
-                drawString(part,cursor,y);cursor+=advance;start=limit;
-            }
-        }finally{font=savedFont;paint=savedPaint;foreground=savedColor;}
+        java.util.Objects.requireNonNull(it);
+        if (it.getBeginIndex() == it.getEndIndex()) return; // TextLayout takes no empty text.
+        new java.awt.font.TextLayout(it, getFontRenderContext()).draw(this, x, y);
     }
 
     @Override

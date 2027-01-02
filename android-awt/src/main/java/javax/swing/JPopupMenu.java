@@ -1,35 +1,37 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package javax.swing;
 
+import javax.swing.plaf.basic.BasicComboPopup;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleSelection;
+import javax.accessibility.Accessible;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import java.beans.PropertyChangeListener;
+import java.beans.PropertyChangeEvent;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
@@ -53,10 +55,111 @@ public class JPopupMenu extends JComponent implements javax.accessibility.Access
         return accessibleContext;
     }
 
-    /** Accessibility support for popup menus: role POPUP_MENU. */
-    protected class AccessibleJPopupMenu extends AccessibleJComponent {
-        public javax.accessibility.AccessibleRole getAccessibleRole() {
-            return javax.accessibility.AccessibleRole.POPUP_MENU;
+    /**
+     * This class implements accessibility support for the
+     * <code>JPopupMenu</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to popup menu user-interface
+     * elements.
+     */
+    @SuppressWarnings("serial")
+    protected class AccessibleJPopupMenu extends AccessibleJComponent
+        implements PropertyChangeListener {
+
+        /**
+         * AccessibleJPopupMenu constructor
+         *
+         * @since 1.5
+         */
+        protected AccessibleJPopupMenu() {
+            JPopupMenu.this.addPropertyChangeListener(this);
+        }
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of
+         * the object
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.POPUP_MENU;
+        }
+
+        /**
+         * This method gets called when a bound property is changed.
+         * @param e A <code>PropertyChangeEvent</code> object describing
+         * the event source and the property that has changed. Must not be null.
+         *
+         * @throws NullPointerException if the parameter is null.
+         * @since 1.5
+         */
+        public void propertyChange(PropertyChangeEvent e) {
+            String propertyName = e.getPropertyName();
+            if (propertyName == "visible") {
+                if (e.getOldValue() == Boolean.FALSE &&
+                    e.getNewValue() == Boolean.TRUE) {
+                    handlePopupIsVisibleEvent(true);
+
+                } else if (e.getOldValue() == Boolean.TRUE &&
+                           e.getNewValue() == Boolean.FALSE) {
+                    handlePopupIsVisibleEvent(false);
+                }
+            }
+        }
+
+        /*
+         * Handles popup "visible" PropertyChangeEvent
+         */
+        private void handlePopupIsVisibleEvent(boolean visible) {
+            if (visible) {
+                // notify listeners that the popup became visible
+                firePropertyChange(ACCESSIBLE_STATE_PROPERTY,
+                                   null, AccessibleState.VISIBLE);
+                // notify listeners that a popup list item is selected
+                fireActiveDescendant();
+            } else {
+                // notify listeners that the popup became hidden
+                firePropertyChange(ACCESSIBLE_STATE_PROPERTY,
+                                   AccessibleState.VISIBLE, null);
+            }
+        }
+
+        /*
+         * Fires AccessibleActiveDescendant PropertyChangeEvent to notify listeners
+         * on the popup menu invoker that a popup list item has been selected
+         */
+        private void fireActiveDescendant() {
+            if (JPopupMenu.this instanceof BasicComboPopup) {
+                // get the popup list
+                JList<?> popupList = ((BasicComboPopup)JPopupMenu.this).getList();
+                if (popupList == null) {
+                    return;
+                }
+
+                // get the first selected item
+                AccessibleContext ac = popupList.getAccessibleContext();
+                AccessibleSelection selection = ac.getAccessibleSelection();
+                if (selection == null) {
+                    return;
+                }
+                Accessible a = selection.getAccessibleSelection(0);
+                if (a == null) {
+                    return;
+                }
+                AccessibleContext selectedItem = a.getAccessibleContext();
+
+                // fire the event with the popup invoker as the source.
+                if (selectedItem != null && invoker != null) {
+                    AccessibleContext invokerContext = invoker.getAccessibleContext();
+                    if (invokerContext != null) {
+                        // Check invokerContext because Component.getAccessibleContext
+                        // returns null. Classes that extend Component are responsible
+                        // for returning a non-null AccessibleContext.
+                        invokerContext.firePropertyChange(
+                            ACCESSIBLE_ACTIVE_DESCENDANT_PROPERTY,
+                            null, selectedItem);
+                    }
+                }
+            }
         }
     }
     private static final long serialVersionUID = 1L;
@@ -79,20 +182,25 @@ public class JPopupMenu extends JComponent implements javax.accessibility.Access
     }
 
     public JPopupMenu() {
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        setOpaque(true);
-        setBackground(new java.awt.Color(0x3A3D43));
+        setFocusTraversalKeysEnabled(false);
+        updateUI();
         // Hidden without our setVisible: it fires popup events and walks the selected path,
         // which a subclass (BasicComboPopup) cannot take before its own constructor has run.
-        super.setVisible(false);
+        super.hide();
     }
+
+    /** Resets the UI property to a value from the current look and feel. */
+    public void updateUI() {
+        setUI((javax.swing.plaf.PopupMenuUI) UIManager.getUI(this));
+    }
+
     public JPopupMenu(String label) { this();setLabel(label); }
 
     public JMenuItem add(JMenuItem item) { if (item != null) super.add(item); return item; }
     public JMenuItem add(String s) { JMenuItem it = new JMenuItem(s); super.add(it); return it; }
-    public JMenuItem add(Action a) { JMenuItem it = new JMenuItem(a); super.add(it); return it; }
+    public JMenuItem add(Action a) { JMenuItem it = createActionComponent(a); it.setAction(a); super.add(it); return it; }
     public void addSeparator() { super.add(new Separator()); }
-    public void insert(Action a, int index) { super.add(new JMenuItem(a), index); }
+    public void insert(Action a, int index) { JMenuItem it = createActionComponent(a); it.setAction(a); insert(it, index); }
     public void insert(Component c, int index) { super.add(c, index); }
     @Override public void removeAll() { super.removeAll(); }
 
@@ -240,8 +348,7 @@ public class JPopupMenu extends JComponent implements javax.accessibility.Access
 
     /** BasicPopupMenuUI.isPopupTrigger: a right-button release. */
     public boolean isPopupTrigger(java.awt.event.MouseEvent e) {
-        return e.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED
-            && (e.getModifiers() & java.awt.event.InputEvent.BUTTON3_MASK) != 0;
+        return getUI().isPopupTrigger(e);
     }
 
     public Component getInvoker() { return invoker; }
@@ -336,7 +443,8 @@ public class JPopupMenu extends JComponent implements javax.accessibility.Access
         }
         if (visible) firePopupMenuWillBecomeVisible();
         else firePopupMenuWillBecomeInvisible();
-        super.setVisible(visible);
+        // Not super.setVisible: that comes back through a hide() a subclass (BasicComboPopup) overrides.
+        if (visible) super.show(); else super.hide();
         if (visible) return;
         // 8u: a context popup going away ends the menu selection it was part of.
         if (isPopupMenu() && manager.isComponentPartOfCurrentMenu(this)) {
@@ -368,8 +476,10 @@ public class JPopupMenu extends JComponent implements javax.accessibility.Access
             }
         }
     }
-    public boolean isBorderPainted() { return false; }
-    public void setBorderPainted(boolean b) {}
+    private boolean paintBorder = true;
+    public boolean isBorderPainted() { return paintBorder; }
+    public void setBorderPainted(boolean b) { paintBorder = b; repaint(); }
+    @Override protected void paintBorder(java.awt.Graphics g) { if (isBorderPainted()) super.paintBorder(g); }
     private boolean lightWeightPopupEnabled = defaultLightWeightPopupEnabled;
     public boolean isLightWeightPopupEnabled() { return lightWeightPopupEnabled; }
     public void setLightWeightPopupEnabled(boolean enabled) { lightWeightPopupEnabled = enabled; }
@@ -387,5 +497,40 @@ public class JPopupMenu extends JComponent implements javax.accessibility.Access
             if (c instanceof MenuElement) items.add((MenuElement) c);
         }
         return items.toArray(new MenuElement[0]);
+    }
+
+
+    /**
+     * Factory method which creates the <code>JMenuItem</code> for
+     * <code>Actions</code> added to the <code>JPopupMenu</code>.
+     *
+     * @param a the <code>Action</code> for the menu item to be added
+     * @return the new menu item
+     * @see Action
+     *
+     * @since 1.3
+     */
+    protected JMenuItem createActionComponent(Action a) {
+        JMenuItem mi = new JMenuItem() {
+            protected PropertyChangeListener createActionPropertyChangeListener(Action a) {
+                PropertyChangeListener pcl = createActionChangeListener(this);
+                if (pcl == null) {
+                    pcl = super.createActionPropertyChangeListener(a);
+                }
+                return pcl;
+            }
+        };
+        mi.setHorizontalTextPosition(JButton.TRAILING);
+        mi.setVerticalTextPosition(JButton.CENTER);
+        return mi;
+    }
+
+
+    /**
+     * Returns a properly configured <code>PropertyChangeListener</code>
+     * which updates the control as changes to the <code>Action</code> occur.
+     */
+    protected PropertyChangeListener createActionChangeListener(JMenuItem b) {
+        return b.createActionPropertyChangeListener0(b.getAction());
     }
 }

@@ -3,21 +3,20 @@
 
 Discovery replaces the hand-kept source lists of the old drivers:
 
-* every ``android-awt/src/main/java`` source whose code (comments and string literals stripped) names
-  nothing from ``android.*`` and nothing Kotlin-only (``net.runelite.awt.AwtNative``/``AwtCompat``) is a
-  candidate; a candidate whose shadow references lead, transitively, to an excluded class that the host
-  JDK does not have either is excluded too (it could only compile against the Android backend).  A
-  reference to an excluded class the host JDK *does* have (``java.awt.Component``, ``EventQueue``) is
-  fine: the JDK class fills in, exactly as on the old drivers.  What javac still rejects (a shadow-only
-  member of such a JDK-backed class, ``Component.setParent``) is dropped with javac's reason and the
-  compile retried until it converges: the result is the *compiled* set;
-* at run time the compiled classes are patched over the host JDK with ``--patch-module``, except where
-  the mix would blow up away from the contract under test: the JDK's own classes call internals of their
-  neighbours (``Component.<clinit>`` calls the package-private ``Toolkit.loadLibraries()``), so a shadow
-  class is demoted to compile-only when a JDK class that can still be loaded (reachable through constant
-  pool references from the patched classes and the tests) references a member the JDK class declares and
-  the shadow (including what it inherits) does not.  The surviving *patched* set is compiled a second
-  time against itself so it never leans on a compile-only class;
+* every ``android-awt/src/main/java`` source is a candidate except the ones that name an ``android.*``
+  class without a stand-in under ``tools-src/awt-host`` (audio devices, the platform image codec), and
+  what leads, transitively, to such a class that the host JDK does not have either;
+* ``java.desktop`` and ``java.datatransfer`` are replaced *whole*: every AWT and Swing class of a patched
+  run is the shadow's, drawing through the real Rust rasterizer (``android-awt/rust``, built for the host
+  with cargo) and the stand-ins for ``android.graphics``, whose glyphs are made-up boxes.  No JDK AWT class
+  is left to call into, so nothing about the mix has to be guessed.  A shadow class of these modules that
+  does not compile stops the run;
+* the other modules (``java.net.http``, ``java.management``, ``java.base``...) are patched class by class,
+  except where the mix would blow up away from the contract under test: a shadow class is demoted to
+  compile-only when a JDK class that can still be loaded (reachable through constant pool references from
+  the patched classes and the tests) references a member the JDK class declares and the shadow (including
+  what it inherits) does not.  The surviving *patched* set is compiled a second time against itself so it
+  never leans on a compile-only class;
 * each module's classes are compiled with ``--patch-module <module>=<sources>`` (the module is looked up in
   the host ``jrt:/`` image, so new packages land next to their siblings);
 * every ``tools-src/Test*.java`` whose first lines carry ``// host-contract`` runs twice, against the plain
@@ -33,6 +32,8 @@ Header options (space separated after ``// host-contract:``):
                          that reaches a JDK-internal class reflectively)
     fixture=keystore     a throw-away PKCS12 keystore (password ``test-only``, CN=localhost) is generated
                          and its path appended to the arguments
+    classpath=flatlaf    both runs get FlatLaf (the jar the APK ships, checked against its sha256) and the client's
+                         RuneLiteLAF with its delegates
     patched-classpath=okhttp
                          the patched run also gets okhttp/okio (the versions the APK ships, from the
                          Gradle cache or Maven Central, checked against gradle/verification-metadata.xml)
@@ -40,6 +41,7 @@ Header options (space separated after ``// host-contract:``):
                          ``java.net.http.WebSocket`` runs over the transport the APK uses
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -53,22 +55,11 @@ import urllib.request
 REPO = Path(__file__).resolve().parent.parent
 SHADOW = REPO / "android-awt/src/main/java"
 TESTS = REPO / "tools-src"
-KOTLIN_ONLY = ("net.runelite.awt.AwtNative", "net.runelite.awt.AwtCompat")
-JNI_READ_CLASSES = ("java/awt/AlphaComposite", "java/awt/Color", "java/awt/Font")
-# (shadow class or package prefix ending in "/", JDK class, why): the shadow is not patched while the
-# JDK class is loaded by the plain-JDK runs and has no patched shadow of its own.  BufImgSurfaceData
-# loads only when a JDK BufferedImage hands out a Graphics, so contracts that merely build images keep
-# the shadow image classes.
-RUNTIME_COUPLINGS = (
-    ("java/awt/Toolkit", "java/awt/KeyboardFocusManager",
-     "casts the default toolkit to sun.awt.KeyboardFocusManagerPeerProvider in initPeer"),
-    ("java/awt/Image", "sun/awt/image/BufImgSurfaceData",
-     "draws through the image accessor that the JDK's java.awt.Image installs in its static initializer"),
-    ("java/awt/image/", "sun/awt/image/BufImgSurfaceData",
-     "casts a JDK BufferedImage's rasters and color models to its own implementations"),
-    ("java/awt/color/", "sun/awt/image/BufImgSurfaceData",
-     "reads the JDK color spaces behind a JDK BufferedImage's color model"),
-)
+HOST = REPO / "tools-src/awt-host"  # stand-ins for the android.* classes the shadow draws with
+NATIVE_CRATE = REPO / "android-awt/rust"
+NATIVE_FACADE = REPO / "android-awt/src/main/kotlin/net/runelite/awt/AwtNative.kt"
+KOTLIN_ONLY = ("net.runelite.awt.AwtCompat",)
+WHOLE = ("java.desktop", "java.datatransfer")  # modules a patched run replaces entirely
 # Fallback for packages the host image lacks entirely (new shadow-only packages).
 MODULE_BY_PREFIX = (
     ("com.sun.net.httpserver", "jdk.httpserver"),
@@ -82,7 +73,7 @@ MODULE_BY_PREFIX = (
 STRIP = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 IMPORT = re.compile(r'^\s*import\s+(static\s+)?([\w.]+?)(\.\*)?\s*;', re.M)
 QUALIFIED = re.compile(r'\b[a-z_]\w*(?:\.[a-z_]\w*)+\.[A-Z]\w*')
-ANDROID = re.compile(r'\bandroid\.[a-z]\w*\.')
+ANDROID = re.compile(r'\bandroid(?:\.[a-z]\w*)+\.[A-Z]\w*')
 HEADER = re.compile(r'^\s*//\s*host-contract\b:?\s*(.*)$')
 JAVAC_ERROR = re.compile(r'^(.*?\.java):\d+: error: (.*)$', re.M)
 JAVAP_CLASS = re.compile(r'^(?:(?:public|protected|private|abstract|static|final|strictfp|sealed|non-sealed)\s+)*'
@@ -107,6 +98,26 @@ public class JrtLookup {
             }
             System.out.println(line + " " + found);
         }
+    }
+}
+'''
+# The JDK's event thread ends with the last window; the shadow's belongs to the app and never does.
+HOST_MAIN = r'''
+public class HostMain {
+    public static void main(String[] args) throws Throwable {
+        java.lang.reflect.Method main = Class.forName(args[0]).getMethod("main", String[].class);
+        main.setAccessible(true);
+        int status = 0;
+        try {
+            main.invoke(null, (Object) java.util.Arrays.copyOfRange(args, 1, args.length));
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            System.err.print("Exception in thread \"main\" ");
+            failure.getCause().printStackTrace();
+            status = 1;
+        }
+        System.out.flush();
+        System.err.flush();
+        Runtime.getRuntime().halt(status);
     }
 }
 '''
@@ -174,9 +185,10 @@ public class RefScan {
 
 
 class Source:
-    def __init__(self, path):
+    def __init__(self, path, root=SHADOW):
         self.path = path
-        relative = path.relative_to(SHADOW).with_suffix("")
+        relative = path.relative_to(root).with_suffix("")
+        self.host = root != SHADOW  # a stand-in, not a shadow class
         self.name = ".".join(relative.parts)
         self.internal = "/".join(relative.parts)
         self.package = ".".join(relative.parts[:-1])
@@ -225,19 +237,58 @@ def argfile(path, items):
     return "@" + str(path)
 
 
-def discover():
+def native_facade(build):
+    """AwtNative as Java: the Kotlin object's external functions, which are static natives to the JVM too."""
+    types = {"Int": "int", "Float": "float", "Boolean": "boolean", "IntArray": "int[]", "DoubleArray": "double[]"}
+    text = NATIVE_FACADE.read_text(encoding="utf-8")
+    natives = re.findall(r"@JvmStatic external fun (\w+)\((.*?)\)", text, re.S)
+    if not natives:
+        raise SystemExit(f"no external functions in {NATIVE_FACADE}")
+    lines = [f"    public static native void {name}("
+             + ", ".join(f"{types[kind]} {arg}" for arg, kind in re.findall(r"(\w+)\s*:\s*(\w+)", arguments)) + ");\n"
+             for name, arguments in natives]
+    target = build / "generated/net/runelite/awt/AwtNative.java"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("package net.runelite.awt;\n\npublic final class AwtNative {\n"
+                      '    static { System.load(System.getProperty("awt.host.native")); }\n' + "".join(lines) + "}\n", encoding="utf-8")
+    return Source(target, build / "generated")
+
+
+def native_library(build):
+    """The rasterizer the APK ships, built for this machine; cargo makes an unchanged one in no time."""
+    cargo = shutil.which("cargo")
+    if not cargo:
+        raise SystemExit("cargo not found: the patched runs draw through android-awt/rust")
+    # --target, so a linker or flags configured for the Android targets stay out of it.
+    host = re.search(r"^host: (.*)$", subprocess.run([shutil.which("rustc") or "rustc", "-vV"], capture_output=True, text=True).stdout, re.M)
+    if not host:
+        raise SystemExit("rustc -vV names no host")
+    target = build / "native"
+    done = subprocess.run([cargo, "build", "--release", "--quiet", "-j", "4", "--manifest-path", str(NATIVE_CRATE / "Cargo.toml"),
+                           "--target", host.group(1), "--target-dir", str(target)],
+                          cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    library = next(iter(p for p in sorted((target / host.group(1) / "release").glob("*runelite_awt_native.*")) if p.suffix in (".dll", ".so", ".dylib")), None)
+    if done.returncode or not library:
+        raise SystemExit("the native rasterizer does not build for the host:\n" + done.stdout)
+    return library
+
+
+def discover(build):
     sources = {}
-    for path in sorted(SHADOW.rglob("*.java")):
-        source = Source(path)
+    found = [Source(path) for path in sorted(SHADOW.rglob("*.java"))]
+    found += [Source(path, HOST) for path in sorted(HOST.rglob("*.java"))] + [native_facade(build)]
+    for source in found:
         sources[source.name] = source
+    stand_ins = {source.name for source in found if source.host}
     by_package = {}
     for source in sources.values():
         by_package.setdefault(source.package, []).append(source.simple)
     simple_names = {package: re.compile(r'\b(?:' + "|".join(map(re.escape, names)) + r')\b')
                     for package, names in by_package.items()}
     for source in sources.values():
-        if ANDROID.search(source.text):
-            source.reason = "references android.*"
+        missing = sorted({name for name in ANDROID.findall(source.text) if name not in stand_ins})
+        if missing and not source.host:
+            source.reason = f"references {missing[0]}"
         elif any(name in source.text for name in KOTLIN_ONLY):
             source.reason = "references the Kotlin JNI facade"
         packages = {source.package, "java.lang"}
@@ -275,7 +326,10 @@ def assign_modules(sources, tool, build):
             in_jdk.add(source.name)
         else:
             module = owner.get(source.package.replace(".", "/"), "-")
-        if module == "-":
+        if source.host:
+            # AwtNative shares its package with the convention classes below.
+            module = "java.base" if source.package == "net.runelite.awt" else "java.desktop"
+        elif module == "-":
             module = next((m for prefix, m in MODULE_BY_PREFIX if source.name.startswith(prefix + ".")), "java.desktop")
         source.module = module
     # net.runelite.awt.impl may live in one module only (no split packages): the one that uses it most.
@@ -292,7 +346,8 @@ def assign_modules(sources, tool, build):
     # compile order cannot satisfy), so they patch java.base, which every module reads and which
     # compiles first.
     for source in backend:
-        source.module = home if source.name.startswith("net.runelite.awt.impl.") else "java.base"
+        if not source.host:
+            source.module = home if source.name.startswith("net.runelite.awt.impl.") else "java.base"
     return in_jdk
 
 
@@ -350,24 +405,36 @@ def compile_once(groups, sources, tool, root):
     """Compile every module patch; return the class dirs, or the sources javac rejected with its reason."""
     patches, rejected = {}, {}
     reads = read_flags(groups, [member for members in groups.values() for member in members])
+    inputs = hashlib.sha256(repr((tool("javac"), list(map(str, reads)))).encode())
     for module in module_order(groups, sources):
         source_dir, class_dir = root / "source" / module, root / "classes" / module
+        # The classes of an earlier round stand while nothing they were compiled from has changed: this
+        # module's sources, the modules compiled before it, the flags and the compiler.
+        for member in sorted(groups[module], key=lambda m: m.internal):
+            inputs.update(f"\0{module}/{member.internal}\0".encode() + member.path.read_bytes())
+        stamp = root / f"inputs-{module}.sha256"
+        if class_dir.is_dir() and stamp.is_file() and stamp.read_text() == inputs.hexdigest():
+            patches[module] = class_dir
+            continue
+        stamp.unlink(missing_ok=True)
         for folder in (source_dir, class_dir):
             shutil.rmtree(folder, ignore_errors=True)
             folder.mkdir(parents=True)
         files = {}
         for member in groups[module]:
-            target = source_dir / member.path.relative_to(SHADOW)
+            target = source_dir / (member.internal + ".java")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(member.path, target)
             files[target.resolve()] = member
         earlier = [flag for done, done_dir in patches.items() for flag in ("--patch-module", f"{done}={done_dir}")]
         code, output, elapsed = run(tool, "javac", [
-            "-encoding", "UTF-8", "-nowarn", "-proc:none", "-Xmaxerrs", "1000", "-Xlint:none",
+            "-encoding", "UTF-8", "-nowarn", "-proc:none", "-Xmaxerrs", "10000", "-Xlint:none",
+            "--should-stop=ifError=FLOW",  # report every class's errors in one round, not one phase's per round
             *reads, *earlier, "--patch-module", f"{module}={source_dir}", "-d", class_dir,
             argfile(root / f"sources-{module}.txt", files)])
         if code == 0:
             patches[module] = class_dir
+            stamp.write_text(inputs.hexdigest())
             continue
         errors = list(JAVAC_ERROR.finditer(output))
         for index, error in enumerate(errors):
@@ -395,6 +462,9 @@ def compile_stage(sources, in_jdk, tool, root, stage):
             print(f"{stage}: {sum(map(len, groups.values()))} classes across {', '.join(sorted(groups))} "
                   f"in {time.monotonic() - started:.1f} s", flush=True)
             return patches
+        broken = [f"{name}: {message}" for name, message in sorted(rejected.items()) if sources[name].module in WHOLE]
+        if broken:
+            raise SystemExit(f"{stage}: {len(broken)} classes of the modules replaced whole do not compile:\n" + "\n".join(broken[:40]))
         for name, message in rejected.items():
             sources[name].block(stage, "rejected by the host javac: " + message)
         exclude_transitively(sources, in_jdk, stage)
@@ -505,7 +575,8 @@ def drop_in_check(sources, in_jdk, patches, tests_dir, loaded, tool, build):
             if owner is None:
                 raise SystemExit(f"no shadow source declares {internal}")
             by_internal[top(internal)] = owner
-    twins = jrt_has(tool, build, files)  # every patched class file the host image also has
+    # Every patched class file the host image also has, in the modules that keep JDK classes beside the shadow's.
+    twins = {t for t in jrt_has(tool, build, files) if by_internal[top(t)].module not in WHOLE}
     if not twins:
         return
     jdk, shadow = Members(tool), Members(tool)
@@ -526,31 +597,13 @@ def drop_in_check(sources, in_jdk, patches, tests_dir, loaded, tool, build):
         have = shadow.inherited(dotted, resolve)
         missing[internal] = {m: private for m, private in jdk.declared.get(dotted, {}).items() if m not in have}
         # JNI code reaches fields and constructors no constant pool shows: a JDK class with native
-        # methods caches its own field IDs (initIDs), and libfontmanager builds 2D geometry itself
-        # (GeneralPath's package-private constructor in SunFontManager.initIDs).  Those layouts must match.
-        # The 2D loops and font natives cache fields of these too (GraphicsPrimitiveMgr.initIDs reads
-        # AlphaComposite.extraAlpha; SunFontManager.initIDs the Font fields).
-        jni_visible = (dotted in jdk.natives or internal in JNI_READ_CLASSES
-                       or internal.startswith(("java/awt/geom/", "java/awt/image/", "java/awt/font/", "java/awt/color/")))
+        # methods caches its own field IDs (initIDs), so that layout must match.
+        jni_visible = dotted in jdk.natives
         layout = sorted((n, d) for (n, d), private in missing[internal].items()
-                        if (not private or internal in JNI_READ_CLASSES)
-                        and not n.startswith("$") and (n == "<init>" or not d.startswith("(")))
+                        if not private and not n.startswith("$") and (n == "<init>" or not d.startswith("(")))
         if layout and jni_visible and not by_internal[top(internal)].runtime_reason:
             by_internal[top(internal)].runtime_reason = (f"JNI-visible layout differs from the JDK's "
                                                          f"{dotted}: lacks {layout[0][0]}{layout[0][1]}")
-    # Couplings no member scan sees: a JDK class that stays live casts to, or reads state installed
-    # by, the JDK twin of a shadow class, so patching the shadow alone fails away from the contract.
-    for shadow_class, jdk_class, why in RUNTIME_COUPLINGS:
-        partner = by_internal.get(jdk_class)
-        partner_patched = jdk_class in files and partner is not None and not partner.runtime_reason
-        if jdk_class not in loaded or partner_patched:
-            continue
-        coupled = [f for f in files if f.startswith(shadow_class)] if shadow_class.endswith("/") \
-            else [shadow_class] if shadow_class in files else []
-        for internal in coupled:
-            source = by_internal[top(internal)]
-            if not source.runtime_reason:
-                source.runtime_reason = f"the JDK's {jdk_class.replace('/', '.')} {why}"
     jdk_refs, own_refs, member_refs = scan_references(
         tool, build, twins, sorted(patches) + [f"dir:{d}" for d in patches.values()] + [f"dir:{tests_dir}"])
     demoted = True
@@ -677,9 +730,56 @@ def maven_jar(group, name, version, build):
     return downloaded
 
 
+FLATLAF = ("https://repo.runelite.net", "net/runelite/flatlaf/3.2.5-rl4/flatlaf-3.2.5-rl4.jar",
+           "c518fa0427c7f6029b115541c0dbcf633fc89a65467f8472c52bb71fe18b559c")
+LOMBOK = ("org.projectlombok", "lombok", "1.18.30")
+CLIENT = REPO / "runelite-client/src/main"
+# FontManager loads through RuneLite itself; the look and feel only asks it for a font.
+FONT_MANAGER = """package net.runelite.client.ui;
+
+public class FontManager {
+    public static java.awt.Font getRunescapeFont() { return new java.awt.Font("Dialog", java.awt.Font.PLAIN, 16); }
+}
+"""
+
+
+def flatlaf_classpath(tool, build):
+    """FlatLaf as the app ships it and RuneLiteLAF with its delegates, compiled against the plain JDK as hub plugins are."""
+    repository, path, expected = FLATLAF
+    group, name, version, file = "net.runelite", *path.split("/")[2:]
+    gradle_home = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+    downloaded = build / "deps" / file
+    candidates = [*sorted((gradle_home / "caches/modules-2/files-2.1" / group / name / version).glob(f"*/{file}")), downloaded]
+    jar = next((c for c in candidates if c.is_file() and hashlib.sha256(c.read_bytes()).hexdigest() == expected), None)
+    if jar is None:
+        with urllib.request.urlopen(f"{repository}/{path}", timeout=60) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise SystemExit(f"{repository}/{path}: unexpected sha256")
+        downloaded.parent.mkdir(parents=True, exist_ok=True)
+        downloaded.write_bytes(data)
+        jar = downloaded
+    lombok = maven_jar(*LOMBOK, build)
+    classes, stubs = build / "runelite-laf", build / "runelite-laf-stubs/net/runelite/client/ui"
+    shutil.rmtree(classes, ignore_errors=True)
+    classes.mkdir(parents=True)
+    stubs.mkdir(parents=True, exist_ok=True)
+    (stubs / "FontManager.java").write_text(FONT_MANAGER, encoding="utf-8")
+    code, output, _ = run(tool, "javac", [
+        "-encoding", "UTF-8", "-nowarn", "-cp", os.pathsep.join(map(str, (jar, lombok))), "-processorpath", lombok, "-d", classes,
+        stubs / "FontManager.java", CLIENT / "java/net/runelite/client/ui/ColorScheme.java",
+        *sorted((CLIENT / "java/net/runelite/client/ui/laf").glob("*.java"))])
+    if code:
+        raise SystemExit("RuneLiteLAF does not compile:\n" + output)
+    return [classes, CLIENT / "resources", jar]
+
+
 def make_classpaths(needed, tool, build, compile_flags):
     classpaths = {}
     for name in needed:
+        if name == "flatlaf":
+            classpaths[name] = flatlaf_classpath(tool, build)
+            continue
         if name != "okhttp":
             raise SystemExit(f"unknown patched-classpath={name}")
         jars = [maven_jar(*coordinate, build) for coordinate in OKHTTP]
@@ -716,7 +816,12 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="print the output of passing runs too")
     parser.add_argument("--strict", action="store_true",
                         help=f"fail on every failing run, the ones {KNOWN_FAILURES.name} lists too")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N",
+                        help="contract JVMs and test compiles at once (default 1); a run that fails beside others "
+                             "is repeated alone, and the repeat is the result")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     sys.stdout.reconfigure(errors="replace")
     tool = tools(args.java_home)
     build = args.build_dir
@@ -730,9 +835,13 @@ def main():
     if args.only:
         selected = [c for c in selected if c.name in args.only]
 
-    sources = discover()
+    library = native_library(build)
+    sources = discover(build)
     in_jdk = assign_modules(sources, tool, build)
     exclude_transitively(sources, in_jdk, "compile")
+    excluded = [f"{s.name} {s.reason}" for s in sources.values() if s.reason and s.module in WHOLE]
+    if excluded:
+        raise SystemExit("modules replaced whole need every class; add the stand-in under tools-src/awt-host:\n" + "\n".join(excluded))
     compiled = compile_stage(sources, in_jdk, tool, build / "compile", "compile")
 
     # Tests compile against everything compiled, so a contract may name shadow-only API; the run then
@@ -742,17 +851,40 @@ def main():
     tests_dir.mkdir(parents=True)
     test_errors = {}
     all_contracts = contracts()
-    for contract in all_contracts:
-        code, output, _ = run(tool, "javac", ["-encoding", "UTF-8", "-nowarn", "-proc:none", *module_flags(compiled, sources),
-                                             "-sourcepath", TESTS, "-d", tests_dir, contract.path])
-        if code:
-            test_errors[contract.name] = output
+    classpaths = make_classpaths({c.options[key] for c in all_contracts for key in ("classpath", "patched-classpath") if c.options.get(key)},
+                                 tool, build, module_flags(compiled, sources))
+    compile_path = [entry for c in all_contracts if c.options.get("classpath") for entry in classpaths[c.options["classpath"]]]
+    test_flags = ["-encoding", "UTF-8", "-nowarn", "-proc:none", *module_flags(compiled, sources),
+                  "-sourcepath", TESTS, "-cp", os.pathsep.join(map(str, compile_path or [tests_dir])), "-d", tests_dir]
+    # One javac over every contract is quickest; when any is rejected, compile them one by one to name it.
+    together = args.jobs > 1 and not run(tool, "javac", [*test_flags, *(c.path for c in all_contracts)])[0]
+    if not together:
+        shutil.rmtree(tests_dir)
+        tests_dir.mkdir()
+        # Each into its own folder, so two compiles never write one shared helper class at once.
+        apart = build / "tests-apart"
+        shutil.rmtree(apart, ignore_errors=True)
+
+        def compile_test(contract):
+            folder = apart / contract.name
+            folder.mkdir(parents=True)
+            return run(tool, "javac", [*test_flags[:-1], folder, contract.path])
+
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for contract, (code, output, _) in zip(all_contracts, pool.map(compile_test, all_contracts)):
+                if code:
+                    test_errors[contract.name] = output
+                else:
+                    shutil.copytree(apart / contract.name, tests_dir, dirs_exist_ok=True)
 
     # The plain-JDK runs come first: the classes they load tell which JDK classes a patched run can
     # still reach, which decides what may be patched over them.
+    host_main = build / "HostMain.java"
+    host_main.write_text(HOST_MAIN, encoding="utf-8")
+    code, output, _ = run(tool, "javac", ["-encoding", "UTF-8", "-d", tests_dir, host_main])
+    if code:
+        raise SystemExit("HostMain does not compile:\n" + output)
     fixtures = make_fixtures({c.options.get("fixture") for c in selected}, tool, build)
-    classpaths = make_classpaths({c.options["patched-classpath"] for c in selected if c.options.get("patched-classpath")},
-                                 tool, build, module_flags(compiled, sources))
     results, loaded = [], set()
     logs = build / "class-load"
     shutil.rmtree(logs, ignore_errors=True)
@@ -764,24 +896,42 @@ def main():
             log_option = os.path.relpath(log, REPO).replace("\\", "/")  # a drive letter's colon breaks -Xlog parsing
         except ValueError:
             log_option = str(log)
-        classpath = [tests_dir]
+        classpath = [tests_dir, *classpaths.get(contract.options.get("classpath"), [])]
         if mode == "patched" and contract.options.get("patched-classpath"):
             classpath += classpaths[contract.options["patched-classpath"]]
         jvm = ["-Djava.awt.headless=true", f"-Xlog:class+load:file={log_option}:none", *contract.jvm_arguments(), *flags,
                "-cp", os.pathsep.join(map(str, classpath)), contract.name]
+        if mode == "patched":
+            jvm.insert(-1, "HostMain")
+            jvm.insert(0, f"-Dawt.host.native={library}")
         code, output, elapsed = run(tool, "java", jvm + contract.arguments(mode, fixtures), timeout=180)
         status = "pass" if code == 0 else "error" if code == "timeout" else "fail"
-        results.append((contract.name, mode, status, elapsed, output))
+        names = set()
         if log.exists():
-            loaded.update(line.split()[0].replace(".", "/") for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
-                          if line.strip() and "source: jrt:/" in line or "source: shared objects file" in line)
+            names.update(line.split()[0].replace(".", "/") for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+                         if line.strip() and "source: jrt:/" in line or "source: shared objects file" in line)
+        return (contract.name, mode, status, elapsed, output), names
+
+    def execute_all(batch, mode, flags):
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            finished = list(pool.map(lambda contract: execute(contract, mode, flags), batch))
+        known = known_failures()
+        for contract, (result, names) in zip(batch, finished):
+            # A listed run that timed out would only time out again, minutes later.
+            hopeless = result[2] == "error" and f"{contract.name} [{mode}]" in known
+            if result[2] != "pass" and args.jobs > 1 and not hopeless:
+                result, names = execute(contract, mode, flags)
+                if result[2] == "pass":
+                    print(f"note: {contract.name} [{mode}] failed beside other runs and passed alone")
+            results.append(result)
+            loaded.update(names)
 
     for contract in selected:
         if contract.name in test_errors:
             for mode in contract.modes():
                 results.append((contract.name, mode, "error", 0.0, test_errors[contract.name]))
-        elif "jdk" in contract.modes():
-            execute(contract, "jdk", [])
+    runnable = [c for c in selected if c.name not in test_errors]
+    execute_all([c for c in runnable if "jdk" in c.modes()], "jdk", [])
 
     patches = compiled
     while True:
@@ -819,9 +969,7 @@ def main():
         return 0
 
     flags = module_flags(patches, sources)
-    for contract in selected:
-        if contract.name not in test_errors:
-            execute(contract, "patched", flags)
+    execute_all(runnable, "patched", flags)
     results.sort(key=lambda r: (r[0], r[1] != "jdk"))
     for name, mode, status, elapsed, output in results:
         print(f"\nRunning {name} [{mode}]")

@@ -17,7 +17,9 @@ import java.lang.ref.WeakReference
 import java.awt.Component
 import java.awt.KeyboardFocusManager
 import java.awt.event.InputMethodEvent
+import java.awt.font.TextAttribute
 import java.awt.font.TextHitInfo
+import java.awt.im.InputMethodHighlight
 import java.text.AttributedString
 import net.runelite.awt.impl.HostInputContext
 
@@ -451,7 +453,11 @@ private class InlineComposition {
     }
 
     private fun send(target: Component, text: String, committedCount: Int, caret: Int) {
-        val iterator = if (text.isEmpty()) null else AttributedString(text).iterator
+        val iterator = if (text.isEmpty()) null else AttributedString(text).apply {
+            // The composed part is underlined through Toolkit.mapInputMethodHighlight.
+            if (text.length > committedCount) addAttribute(TextAttribute.INPUT_METHOD_HIGHLIGHT,
+                InputMethodHighlight.UNSELECTED_RAW_TEXT_HIGHLIGHT, committedCount, text.length)
+        }.iterator
         val hit = if (text.length > committedCount) TextHitInfo.leading(caret) else null
         target.dispatchEvent(InputMethodEvent(target, InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
             iterator, committedCount, hit, null))

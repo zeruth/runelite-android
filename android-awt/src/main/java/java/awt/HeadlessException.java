@@ -35,4 +35,7 @@ public class HeadlessException extends UnsupportedOperationException {
 
     public HeadlessException() {}
     public HeadlessException(String msg) { super(msg); }
+
+    /** The caller's message: the JDK appends what its missing display is called, and there is none to name here. */
+    @Override public String getMessage() { return super.getMessage(); }
 }

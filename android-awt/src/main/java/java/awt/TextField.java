@@ -24,6 +24,8 @@
  */
 package java.awt;
 
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
@@ -344,6 +346,7 @@ public class TextField extends TextComponent {
         if (l == null) {
             return;
         }
+        newEventsOnly = true;
         actionListener = ListenerChain.add(actionListener, l);
     }
 
@@ -515,5 +518,83 @@ public class TextField extends TextComponent {
             str += ",echo=" + echoChar;
         }
         return str;
+    }
+
+
+    /**
+     * This class implements accessibility support for the
+     * <code>TextField</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to text field user-interface elements.
+     * @since 1.3
+     */
+    protected class AccessibleAWTTextField extends AccessibleAWTTextComponent
+    {
+        /*
+         * JDK 1.3 serialVersionUID
+         */
+        private static final long serialVersionUID = 6219164359235943158L;
+
+        /**
+         * Gets the state set of this object.
+         *
+         * @return an instance of AccessibleStateSet describing the states
+         * of the object
+         * @see AccessibleState
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            states.add(AccessibleState.SINGLE_LINE);
+            return states;
+        }
+    }
+
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getPreferredSize()</code>.
+     */
+    @Deprecated
+    public Dimension preferredSize() {
+        synchronized (getTreeLock()) {
+            return (columns > 0) ?
+                       preferredSize(columns) :
+                       super.preferredSize();
+        }
+    }
+
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getMinimumSize()</code>.
+     */
+    @Deprecated
+    public Dimension minimumSize() {
+        synchronized (getTreeLock()) {
+            return (columns > 0) ?
+                       minimumSize(columns) :
+                       super.minimumSize();
+        }
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+
+    /**
+     * Gets the AccessibleContext associated with this TextField.
+     * For text fields, the AccessibleContext takes the form of an
+     * AccessibleAWTTextField.
+     * A new AccessibleAWTTextField instance is created if necessary.
+     *
+     * @return an AccessibleAWTTextField that serves as the
+     *         AccessibleContext of this TextField
+     * @since 1.3
+     */
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleAWTTextField();
+        }
+        return accessibleContext;
     }
 }

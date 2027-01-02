@@ -81,6 +81,11 @@ public abstract class UIAction implements Action {
      * @param sender Widget enabled state is being asked for, may be null.
      */
     public boolean isEnabled(Object sender) {
+        return accept(sender);
+    }
+
+    /** JDK 9+'s name for the same question; the delegates ported from 17u override this one. */
+    public boolean accept(Object sender) {
         return true;
     }
 

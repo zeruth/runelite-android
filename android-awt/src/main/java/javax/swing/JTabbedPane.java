@@ -1,520 +1,2478 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2024, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
+
 package javax.swing;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.IllegalComponentStateException;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.event.FocusListener;
+import java.awt.event.MouseEvent;
+import java.beans.Transient;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Locale;
+
+import javax.accessibility.Accessible;
+import javax.accessibility.AccessibleComponent;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleIcon;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleSelection;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
+import javax.accessibility.AccessibleValue;
+import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
+import javax.swing.plaf.TabbedPaneUI;
+import javax.swing.plaf.UIResource;
 
-public class JTabbedPane extends JComponent implements SwingConstants, javax.accessibility.Accessible {
-    private static final String uiClassID = "TabbedPaneUI";
+import sun.swing.SwingUtilities2;
 
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
-        if (accessibleContext == null) {
-            accessibleContext = new AccessibleJTabbedPane();
-        }
-        return accessibleContext;
-    }
+/**
+ * A component that lets the user switch between a group of components by
+ * clicking on a tab with a given title and/or icon.
+ * For examples and information on using tabbed panes see
+ * <a href="https://docs.oracle.com/javase/tutorial/uiswing/components/tabbedpane.html">How to Use Tabbed Panes</a>,
+ * a section in <em>The Java Tutorial</em>.
+ * <p>
+ * Tabs/components are added to a <code>TabbedPane</code> object by using the
+ * <code>addTab</code> and <code>insertTab</code> methods.
+ * A tab is represented by an index corresponding
+ * to the position it was added in, where the first tab has an index equal to 0
+ * and the last tab has an index equal to the tab count minus 1.
+ * <p>
+ * The <code>TabbedPane</code> uses a <code>SingleSelectionModel</code>
+ * to represent the set
+ * of tab indices and the currently selected index.  If the tab count
+ * is greater than 0, then there will always be a selected index, which
+ * by default will be initialized to the first tab.  If the tab count is
+ * 0, then the selected index will be -1.
+ * <p>
+ * The tab title can be rendered by a <code>Component</code>.
+ * For example, the following produce similar results:
+ * <pre>
+ * // In this case the look and feel renders the title for the tab.
+ * tabbedPane.addTab("Tab", myComponent);
+ * // In this case the custom component is responsible for rendering the
+ * // title of the tab.
+ * tabbedPane.addTab(null, myComponent);
+ * tabbedPane.setTabComponentAt(0, new JLabel("Tab"));
+ * </pre>
+ * The latter is typically used when you want a more complex user interaction
+ * that requires custom components on the tab.  For example, you could
+ * provide a custom component that animates or one that has widgets for
+ * closing the tab.
+ * <p>
+ * If you specify a component for a tab, the <code>JTabbedPane</code>
+ * will not render any text or icon you have specified for the tab.
+ * <p>
+ * <strong>Note:</strong>
+ * Do not use <code>setVisible</code> directly on a tab component to make it visible,
+ * use <code>setSelectedComponent</code> or <code>setSelectedIndex</code> methods instead.
+ * <p>
+ * <strong>Warning:</strong> Swing is not thread safe. For more
+ * information see <a
+ * href="package-summary.html#threading">Swing's Threading
+ * Policy</a>.
+ * <p>
+ * <strong>Warning:</strong>
+ * Serialized objects of this class will not be compatible with
+ * future Swing releases. The current serialization support is
+ * appropriate for short term storage or RMI between applications running
+ * the same version of Swing.  As of 1.4, support for long term storage
+ * of all JavaBeans
+ * has been added to the <code>java.beans</code> package.
+ * Please see {@link java.beans.XMLEncoder}.
+ *
+ * @author Dave Moore
+ * @author Philip Milne
+ * @author Amy Fowler
+ *
+ * @see SingleSelectionModel
+ * @since 1.2
+ */
+@SwingContainer
+@SuppressWarnings("serial") // Same-version serialization only
+public class JTabbedPane extends JComponent
+       implements Serializable, Accessible, SwingConstants {
 
-    /**
-     * Accessibility support for tabbed panes: role PAGE_TAB_LIST; the children are the tabs
-     * (role PAGE_TAB, named by their titles), each holding its page component.
-     */
-    protected class AccessibleJTabbedPane extends AccessibleJComponent {
-        public javax.accessibility.AccessibleRole getAccessibleRole() {
-            return javax.accessibility.AccessibleRole.PAGE_TAB_LIST;
-        }
-
-        public int getAccessibleChildrenCount() {
-            return getTabCount();
-        }
-
-        public javax.accessibility.Accessible getAccessibleChild(int i) {
-            if (i < 0 || i >= getTabCount()) {
-                return null;
-            }
-            return new AccessiblePage(i);
-        }
-    }
-
-    /** One tab of the pane as the accessibility tree sees it. */
-    private final class AccessiblePage extends javax.accessibility.AccessibleContext
-            implements javax.accessibility.Accessible {
-        private final int index;
-
-        AccessiblePage(int index) {
-            this.index = index;
-            setAccessibleParent(JTabbedPane.this);
-        }
-
-        public javax.accessibility.AccessibleContext getAccessibleContext() {
-            return this;
-        }
-
-        public String getAccessibleName() {
-            return accessibleName != null ? accessibleName : getTitleAt(index);
-        }
-
-        public javax.accessibility.AccessibleRole getAccessibleRole() {
-            return javax.accessibility.AccessibleRole.PAGE_TAB;
-        }
-
-        public javax.accessibility.AccessibleStateSet getAccessibleStateSet() {
-            javax.accessibility.AccessibleStateSet states = new javax.accessibility.AccessibleStateSet();
-            if (JTabbedPane.this.isEnabled()) states.add(javax.accessibility.AccessibleState.ENABLED);
-            states.add(javax.accessibility.AccessibleState.SELECTABLE);
-            if (getSelectedIndex() == index) states.add(javax.accessibility.AccessibleState.SELECTED);
-            return states;
-        }
-
-        public int getAccessibleIndexInParent() {
-            return index;
-        }
-
-        public int getAccessibleChildrenCount() {
-            return getComponentAt(index) instanceof javax.accessibility.Accessible ? 1 : 0;
-        }
-
-        public javax.accessibility.Accessible getAccessibleChild(int i) {
-            java.awt.Component page = getComponentAt(index);
-            return i == 0 && page instanceof javax.accessibility.Accessible ? (javax.accessibility.Accessible) page : null;
-        }
-
-        public java.util.Locale getLocale() {
-            return JTabbedPane.this.getLocale();
-        }
-    }
-    private static final long serialVersionUID = 1L;
+   /**
+    * The tab layout policy for wrapping tabs in multiple runs when all
+    * tabs will not fit within a single run.
+    */
     public static final int WRAP_TAB_LAYOUT = 0;
+
+   /**
+    * Tab layout policy for providing a subset of available tabs when all
+    * the tabs will not fit within a single run.  If all the tabs do
+    * not fit within a single run the look and feel will provide a way
+    * to navigate to hidden tabs.
+    */
     public static final int SCROLL_TAB_LAYOUT = 1;
 
 
-    private int tabPlacement = TOP;
-    private int tabLayoutPolicy = WRAP_TAB_LAYOUT;
-    private int selectedIndex = -1;
-    private int firstVisibleTab;
-    private static final int OVERFLOW_CONTROL_SIZE = 16;
-    private final java.util.List<Component> tabs = new java.util.ArrayList<>();
-    private final java.util.List<String> titles = new java.util.ArrayList<>();
-    private final java.util.List<Icon> icons = new java.util.ArrayList<>();
+    /**
+     * @see #getUIClassID
+     * @see #readObject
+     */
+    private static final String uiClassID = "TabbedPaneUI";
 
-    private static class Page {
-        String tip; Icon disabledIcon; Color foreground,background; boolean enabled=true;
-        int mnemonic=-1,displayedMnemonic=-1; Component tabComponent;
+    /**
+     * Where the tabs are placed.
+     * @see #setTabPlacement
+     */
+    protected int tabPlacement = TOP;
+
+    private int tabLayoutPolicy;
+
+    /** The default selection model */
+    protected SingleSelectionModel model;
+
+    private boolean haveRegistered;
+
+    /**
+     * The <code>changeListener</code> is the listener we add to the
+     * model.
+     */
+    protected ChangeListener changeListener = null;
+
+    private java.util.List<Page> pages;
+
+    /* The component that is currently visible */
+    private Component visComp = null;
+
+    /**
+     * Only one <code>ChangeEvent</code> is needed per <code>TabPane</code>
+     * instance since the
+     * event's only (read-only) state is the source property.  The source
+     * of events generated here is always "this".
+     */
+    protected transient ChangeEvent changeEvent = null;
+
+    /**
+     * Creates an empty <code>TabbedPane</code> with a default
+     * tab placement of <code>JTabbedPane.TOP</code>.
+     * @see #addTab
+     */
+    public JTabbedPane() {
+        this(TOP, WRAP_TAB_LAYOUT);
     }
-    private final java.util.List<Page> pages=new java.util.ArrayList<>();
-    public JTabbedPane() { init(); }
-    public JTabbedPane(int tabPlacement) { this.tabPlacement = tabPlacement; init(); }
+
+    /**
+     * Creates an empty <code>TabbedPane</code> with the specified tab placement
+     * of either: <code>JTabbedPane.TOP</code>, <code>JTabbedPane.BOTTOM</code>,
+     * <code>JTabbedPane.LEFT</code>, or <code>JTabbedPane.RIGHT</code>.
+     *
+     * @param tabPlacement the placement for the tabs relative to the content
+     * @see #addTab
+     */
+    public JTabbedPane(int tabPlacement) {
+        this(tabPlacement, WRAP_TAB_LAYOUT);
+    }
+
+    /**
+     * Creates an empty <code>TabbedPane</code> with the specified tab placement
+     * and tab layout policy.  Tab placement may be either:
+     * <code>JTabbedPane.TOP</code>, <code>JTabbedPane.BOTTOM</code>,
+     * <code>JTabbedPane.LEFT</code>, or <code>JTabbedPane.RIGHT</code>.
+     * Tab layout policy may be either: <code>JTabbedPane.WRAP_TAB_LAYOUT</code>
+     * or <code>JTabbedPane.SCROLL_TAB_LAYOUT</code>.
+     *
+     * @param tabPlacement the placement for the tabs relative to the content
+     * @param tabLayoutPolicy the policy for laying out tabs when all tabs will not fit on one run
+     * @exception IllegalArgumentException if tab placement or tab layout policy are not
+     *            one of the above supported values
+     * @see #addTab
+     * @since 1.4
+     */
     public JTabbedPane(int tabPlacement, int tabLayoutPolicy) {
-        this.tabPlacement = tabPlacement; this.tabLayoutPolicy = tabLayoutPolicy; init();
-    }
-
-    private Component trailingComponent;
-
-    private static final int TAB_SLOT_PX = 30;
-    private static final int STRIP_THICKNESS = 36;
-    /** When a tab is selected, the panel area takes this many pixels alongside the strip. */
-    private static final int PANEL_EXTENT = 200;
-
-    private void init() {
-        setOpaque(true);
-        setBackground(new java.awt.Color(0x28292D));
-        setForeground(new java.awt.Color(0xC0C0C0));
-        addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mousePressed(java.awt.event.MouseEvent event) {
-                if(uiGeometry() || !isEnabled() || event.getButton()!=java.awt.event.MouseEvent.BUTTON1)return;
-                int direction=overflowDirection(event.getX(),event.getY());
-                if(direction!=0){scrollTabs(direction);event.consume();}
-            }
-        });
-        addMouseWheelListener(event->{if(!uiGeometry()&&inStrip(event.getX(),event.getY())&&hasOverflow()){scrollTabs(event.getWheelRotation());event.consume();}});
+        setTabPlacement(tabPlacement);
+        setTabLayoutPolicy(tabLayoutPolicy);
+        pages = new ArrayList<Page>(1);
+        setModel(new DefaultSingleSelectionModel());
         updateUI();
     }
 
     /**
-     * The pane's own strip, kept for the RuneLite sidebar (tabPlacement RIGHT) and for a pane
-     * without a delegate. For tabPlacement RIGHT/LEFT, tabs stack vertically; for TOP/BOTTOM,
-     * horizontally. Each tab is a slot of fixed size with the icon centered. Selected tab gets a
-     * brighter background. Every other placement is painted by the delegate.
+     * Returns the UI object which implements the L&amp;F for this component.
+     *
+     * @return a <code>TabbedPaneUI</code> object
+     * @see #setUI
      */
-    @Override
-    protected void paintComponent(java.awt.Graphics g) {
-        super.paintComponent(g);
-        if (tabs.isEmpty() || uiGeometry()) return;
-
-        boolean vertical = (tabPlacement == LEFT || tabPlacement == RIGHT);
-        int trailing = trailingExtent();
-        int slotW = vertical ? STRIP_THICKNESS : TAB_SLOT_PX;
-        int slotH = vertical ? TAB_SLOT_PX     : STRIP_THICKNESS;
-
-        // Available tab area excludes the trailing component region.
-        int axisLen = vertical ? (getHeight() - trailing) : (getWidth() - trailing);
-        int maxTabs = visibleTabCount();
-        clampTabOffset();
-
-        // Strip origin: at right edge for RIGHT placement, etc.
-        int baseX = stripX();
-        int baseY = stripY();
-
-        java.awt.Color saved = g.getColor();
-        java.awt.Color selBg = new java.awt.Color(0x44464D);
-        int limit = Math.min(tabs.size(), firstVisibleTab + maxTabs);
-        for (int i = firstVisibleTab; i < limit; i++) {
-            int slot = i - firstVisibleTab;
-            int x = baseX + (vertical ? 0 : slot * slotW);
-            int y = baseY + (vertical ? slot * slotH : 0);
-            java.awt.Color tabBg = i == selectedIndex ? selBg : pages.get(i).background;
-            if (tabBg != null) {
-                g.setColor(tabBg);
-                g.fillRect(x, y, slotW, slotH);
-            }
-            if(pages.get(i).tabComponent!=null)continue;
-            Icon icon = !pages.get(i).enabled&&pages.get(i).disabledIcon!=null?pages.get(i).disabledIcon:icons.get(i);
-            if(icon==null&&!titles.get(i).isEmpty()){g.setColor(pages.get(i).foreground==null?getForeground():pages.get(i).foreground);g.drawString(titles.get(i),x+2,y+slotH/2+5);}
-            if (icon != null && icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
-                int iw = icon.getIconWidth();
-                int ih = icon.getIconHeight();
-                // Tab icons that arrive un-resized (RuneLite calls ImageUtil.resizeImage which
-                // may no-op in our shadow) often blow past the slot. Scale-to-fit when needed.
-                int targetW = iw, targetH = ih;
-                if (iw > slotW - 4 || ih > slotH - 4) {
-                    float s = Math.min((slotW - 4) / (float) iw, (slotH - 4) / (float) ih);
-                    targetW = Math.max(1, Math.round(iw * s));
-                    targetH = Math.max(1, Math.round(ih * s));
-                }
-                int ix = x + (slotW - targetW) / 2;
-                int iy = y + (slotH - targetH) / 2;
-                if (targetW != iw && icon instanceof ImageIcon) {
-                    java.awt.Image img = ((ImageIcon) icon).getImage();
-                    if (img != null) {
-                        try { g.drawImage(img, ix, iy, targetW, targetH, this); } catch (Throwable ignored) {}
-                        continue;
-                    }
-                }
-                try { icon.paintIcon(this, g, ix, iy); } catch (Throwable ignored) {}
-            }
-        }
-        if(hasOverflow()) {
-            int start=Math.max(0,axisLen-2*OVERFLOW_CONTROL_SIZE);
-            g.setColor(getForeground());
-            for(int i=0;i<2;i++) {
-                int x=baseX+(vertical?0:start+i*OVERFLOW_CONTROL_SIZE);
-                int y=baseY+(vertical?start+i*OVERFLOW_CONTROL_SIZE:0);
-                g.drawString(vertical?(i==0?"^":"v"):(i==0?"<":">"),x+4,y+(vertical?12:22));
-            }
-        }
-        if (saved != null) g.setColor(saved);
+    public TabbedPaneUI getUI() {
+        return (TabbedPaneUI)ui;
     }
 
     /**
-     * FlatLaf-style trailing component: RuneLite hangs its top toolbar off the sidebar
-     * via {@code FlatClientProperties.TABBED_PANE_TRAILING_COMPONENT}. We mount it as a
-     * direct child and lay it out at the top (or bottom) of the tab strip.
-     * <p>
-     * Overrides the shadow JComponent's hook; no {@code @Override} because the host contracts
-     * compile this class against the JDK's JComponent, which has no such hook.
+     * Sets the UI object which implements the L&amp;F for this component.
+     *
+     * @param ui the new UI object
+     * @see UIDefaults#getUI
      */
-    protected void onClientPropertySet(Object key, Object value) {
-        if ("JTabbedPane.trailingComponent".equals(key)) {
-            if (trailingComponent != null) {
-                removeChild(trailingComponent);
-                trailingComponent = null;
-            }
-            if (value instanceof Component) {
-                trailingComponent = (Component) value;
-                super.add(trailingComponent);
-                if (getWidth() > 0 && getHeight() > 0) doLayout();
+    public void setUI(TabbedPaneUI ui) {
+        super.setUI(ui);
+        // disabled icons are generated by LF so they should be unset here
+        for (int i = 0; i < getTabCount(); i++) {
+            Icon icon = pages.get(i).disabledIcon;
+            if (icon instanceof UIResource) {
+                setDisabledIconAt(i, null);
             }
         }
     }
 
     /**
-     * For tabPlacement=RIGHT/LEFT, FlatLaf places the trailing component at the bottom of
-     * the strip and stacks tabs from the top. We mirror that — tabs occupy the upper part
-     * of the strip, the trailing component (RuneLite's toolbar buttons wrap) takes its
-     * preferred height at the bottom.
-     */
-    private int trailingExtent() {
-        if (trailingComponent == null) return 0;
-        java.awt.Dimension pref = trailingComponent.getPreferredSize();
-        boolean vertical = (tabPlacement == LEFT || tabPlacement == RIGHT);
-        int want = vertical ? (pref.height > 0 ? pref.height : 40) : (pref.width > 0 ? pref.width : 40);
-        int avail = vertical ? getHeight() : getWidth();
-        return Math.max(0, Math.min(want, avail));
-    }
-
-    /** X offset of the tab strip within the pane (for tabPlacement RIGHT only — strip on right edge). */
-    private int stripX() {
-        return tabPlacement == RIGHT ? Math.max(0, getWidth() - STRIP_THICKNESS) : 0;
-    }
-    private int stripY() {
-        return tabPlacement == BOTTOM ? Math.max(0, getHeight() - STRIP_THICKNESS) : 0;
-    }
-    /** Selected tab's panel occupies the area NOT taken by the strip. */
-    private java.awt.Rectangle panelRect() {
-        boolean vertical = (tabPlacement == LEFT || tabPlacement == RIGHT);
-        if (vertical) {
-            int px = tabPlacement == LEFT ? STRIP_THICKNESS : 0;
-            return new java.awt.Rectangle(px, 0, Math.max(0, getWidth() - STRIP_THICKNESS), getHeight());
-        }
-        int py = tabPlacement == TOP ? STRIP_THICKNESS : 0;
-        return new java.awt.Rectangle(0, py, getWidth(), Math.max(0, getHeight() - STRIP_THICKNESS));
-    }
-
-    @Override
-    public void doLayout() {
-        super.doLayout();
-        if (uiGeometry() || getWidth() <= 0 || getHeight() <= 0) return;
-        boolean vertical = (tabPlacement == LEFT || tabPlacement == RIGHT);
-        int trailing = trailingExtent();
-
-        // Trailing component sits at the END of the strip (bottom for RIGHT, etc.).
-        if (trailingComponent != null) {
-            if (vertical) {
-                trailingComponent.setBounds(stripX(), getHeight() - trailing, STRIP_THICKNESS, trailing);
-            } else {
-                trailingComponent.setBounds(getWidth() - trailing, stripY(), trailing, STRIP_THICKNESS);
-            }
-        }
-
-        clampTabOffset();
-        // Position every tab's panel to fill the non-strip area; only the selected one is visible.
-        java.awt.Rectangle pr = panelRect();
-        for (int i = 0; i < tabs.size(); i++) {
-            Component c = tabs.get(i);
-            if (c == null) continue;
-            c.setBounds(pr.x, pr.y, pr.width, pr.height);
-            Component header=pages.get(i).tabComponent;if(header!=null){java.awt.Rectangle bounds=getBoundsAt(i);header.setBounds(bounds);header.setVisible(bounds.width>0&&bounds.height>0);}
-        }
-    }
-
-    @Override
-    public java.awt.Dimension getPreferredSize() {
-        if (uiGeometry() || isPreferredSizeSet()) return super.getPreferredSize();
-        // Don't delegate to super — Container.getPreferredSize sums child widths via the
-        // layout manager, and our hidden tab panels are 225px wide each, so we'd report
-        // a huge preferred size and the sidebar would stay expanded even when closed.
-        // The tab strip is the only "always visible" part; growing happens only when a
-        // tab is selected.
-        boolean vertical = (tabPlacement == LEFT || tabPlacement == RIGHT);
-        boolean expanded = selectedIndex >= 0 && selectedIndex < tabs.size();
-        int extent = STRIP_THICKNESS + (expanded ? PANEL_EXTENT : 0);
-        if (vertical) return new java.awt.Dimension(extent, 0);
-        else          return new java.awt.Dimension(0, extent);
-    }
-
-    @Override
-    public java.awt.Dimension getMinimumSize() { return uiGeometry() || isMinimumSizeSet() ? super.getMinimumSize() : getPreferredSize(); }
-
-    public javax.swing.plaf.TabbedPaneUI getUI() { return (javax.swing.plaf.TabbedPaneUI) ui; }
-    public void setUI(javax.swing.plaf.TabbedPaneUI ui) { super.setUI(ui); }
-    /**
-     * The JDK installs the look and feel's delegate. A look and feel compiled against
-     * BasicTabbedPaneUI members this shadow does not have yet fails to link while installing;
-     * the pane then takes the Basic delegate.
+     * Resets the UI property to a value from the current look and feel.
+     *
+     * @see JComponent#updateUI
      */
     public void updateUI() {
         try {
             javax.swing.plaf.ComponentUI delegate = UIManager.getUI(this);
-            setUI(delegate instanceof javax.swing.plaf.TabbedPaneUI ? (javax.swing.plaf.TabbedPaneUI) delegate : new javax.swing.plaf.basic.BasicTabbedPaneUI());
+            setUI(delegate instanceof TabbedPaneUI ? (TabbedPaneUI) delegate : new javax.swing.plaf.basic.BasicTabbedPaneUI());
         } catch (LinkageError incompatible) {
             ui = null;
             setUI(new javax.swing.plaf.basic.BasicTabbedPaneUI());
         }
     }
-    public String getUIClassID() { return uiClassID; }
-    public int getTabPlacement() { return tabPlacement; }
-    public void setTabPlacement(int tabPlacement) {
-        if (tabPlacement != TOP && tabPlacement != LEFT && tabPlacement != BOTTOM && tabPlacement != RIGHT) {
-            throw new IllegalArgumentException("illegal tab placement: must be TOP, BOTTOM, LEFT, or RIGHT");
-        }
-        int old = this.tabPlacement;
-        this.tabPlacement = tabPlacement;
-        if (old != tabPlacement) { firePropertyChange("tabPlacement", old, tabPlacement); revalidate(); repaint(); }
+
+
+    /**
+     * Returns the name of the UI class that implements the
+     * L&amp;F for this component.
+     *
+     * @return the string "TabbedPaneUI"
+     * @see JComponent#getUIClassID
+     * @see UIDefaults#getUI
+     */
+    public String getUIClassID() {
+        return uiClassID;
     }
-    public int getTabLayoutPolicy() { return tabLayoutPolicy; }
-    public void setTabLayoutPolicy(int tabLayoutPolicy) {
-        if (tabLayoutPolicy != WRAP_TAB_LAYOUT && tabLayoutPolicy != SCROLL_TAB_LAYOUT) {
-            throw new IllegalArgumentException("illegal tab layout policy: must be WRAP_TAB_LAYOUT or SCROLL_TAB_LAYOUT");
+
+
+    /**
+     * We pass <code>ModelChanged</code> events along to the listeners with
+     * the tabbedpane (instead of the model itself) as the event source.
+     */
+    protected class ModelListener implements ChangeListener, Serializable {
+
+        /**
+         * Constructs a {@code ModelListener}.
+         */
+        protected ModelListener() {}
+
+        public void stateChanged(ChangeEvent e) {
+            fireStateChanged();
         }
-        int old = this.tabLayoutPolicy;
-        this.tabLayoutPolicy = tabLayoutPolicy;
-        if (old != tabLayoutPolicy) { firePropertyChange("tabLayoutPolicy", old, tabLayoutPolicy); revalidate(); }
     }
-    private void checkIndex(int index) {
-        if (index < 0 || index >= pages.size()) {
-            throw new IndexOutOfBoundsException("Index: " + index + ", Tab count: " + pages.size());
+
+    /**
+     * Subclasses that want to handle <code>ChangeEvents</code> differently
+     * can override this to return a subclass of <code>ModelListener</code> or
+     * another <code>ChangeListener</code> implementation.
+     *
+     * @return a {@code ChangeListener}
+     * @see #fireStateChanged
+     */
+    protected ChangeListener createChangeListener() {
+        return new ModelListener();
+    }
+
+    /**
+     * Adds a <code>ChangeListener</code> to this tabbedpane.
+     *
+     * @param l the <code>ChangeListener</code> to add
+     * @see #fireStateChanged
+     * @see #removeChangeListener
+     */
+    public void addChangeListener(ChangeListener l) {
+        listenerList.add(ChangeListener.class, l);
+    }
+
+    /**
+     * Removes a <code>ChangeListener</code> from this tabbedpane.
+     *
+     * @param l the <code>ChangeListener</code> to remove
+     * @see #fireStateChanged
+     * @see #addChangeListener
+     */
+    public void removeChangeListener(ChangeListener l) {
+        listenerList.remove(ChangeListener.class, l);
+    }
+
+   /**
+     * Returns an array of all the <code>ChangeListener</code>s added
+     * to this <code>JTabbedPane</code> with <code>addChangeListener</code>.
+     *
+     * @return all of the <code>ChangeListener</code>s added or an empty
+     *         array if no listeners have been added
+     * @since 1.4
+     */
+   public ChangeListener[] getChangeListeners() {
+        return listenerList.getListeners(ChangeListener.class);
+    }
+
+    /**
+     * Sends a {@code ChangeEvent}, with this {@code JTabbedPane} as the source,
+     * to each registered listener. This method is called each time there is
+     * a change to either the selected index or the selected tab in the
+     * {@code JTabbedPane}. Usually, the selected index and selected tab change
+     * together. However, there are some cases, such as tab addition, where the
+     * selected index changes and the same tab remains selected. There are other
+     * cases, such as deleting the selected tab, where the index remains the
+     * same, but a new tab moves to that index. Events are fired for all of
+     * these cases.
+     *
+     * @see #addChangeListener
+     * @see javax.swing.event.EventListenerList
+     */
+    @SuppressWarnings("deprecation")
+    protected void fireStateChanged() {
+        /* --- Begin code to deal with visibility --- */
+
+        /* This code deals with changing the visibility of components to
+         * hide and show the contents for the selected tab. It duplicates
+         * logic already present in BasicTabbedPaneUI, logic that is
+         * processed during the layout pass. This code exists to allow
+         * developers to do things that are quite difficult to accomplish
+         * with the previous model of waiting for the layout pass to process
+         * visibility changes; such as requesting focus on the new visible
+         * component.
+         *
+         * For the average code, using the typical JTabbedPane methods,
+         * all visibility changes will now be processed here. However,
+         * the code in BasicTabbedPaneUI still exists, for the purposes
+         * of backward compatibility. Therefore, when making changes to
+         * this code, ensure that the BasicTabbedPaneUI code is kept in
+         * synch.
+         */
+
+        int selIndex = getSelectedIndex();
+
+        /* if the selection is now nothing */
+        if (selIndex < 0) {
+            /* if there was a previous visible component */
+            if (visComp != null && visComp.isVisible()) {
+                /* make it invisible */
+                visComp.setVisible(false);
+            }
+
+            /* now there's no visible component */
+            visComp = null;
+
+        /* else - the selection is now something */
+        } else {
+            /* Fetch the component for the new selection */
+            Component newComp = getComponentAt(selIndex);
+
+            /* if the new component is non-null and different */
+            if (newComp != null && newComp != visComp) {
+                boolean shouldChangeFocus = false;
+
+                /* Note: the following (clearing of the old visible component)
+                 * is inside this if-statement for good reason: Tabbed pane
+                 * should continue to show the previously visible component
+                 * if there is no component for the chosen tab.
+                 */
+
+                /* if there was a previous visible component */
+                if (visComp != null) {
+                    shouldChangeFocus =
+                        (SwingUtilities.findFocusOwner(visComp) != null);
+
+                    /* if it's still visible */
+                    if (visComp.isVisible()) {
+                        /* make it invisible */
+                        visComp.setVisible(false);
+                    }
+                }
+
+                if (!newComp.isVisible()) {
+                    newComp.setVisible(true);
+                }
+
+                if (shouldChangeFocus) {
+                    SwingUtilities2.tabbedPaneChangeFocusTo(newComp);
+                }
+
+                visComp = newComp;
+            } /* else - the visible component shouldn't changed */
+        }
+
+        /* --- End code to deal with visibility --- */
+
+        // Guaranteed to return a non-null array
+        Object[] listeners = listenerList.getListenerList();
+        // Process the listeners last to first, notifying
+        // those that are interested in this event
+        for (int i = listeners.length-2; i>=0; i-=2) {
+            if (listeners[i]==ChangeListener.class) {
+                // Lazily create the event:
+                if (changeEvent == null)
+                    changeEvent = new ChangeEvent(this);
+                ((ChangeListener)listeners[i+1]).stateChanged(changeEvent);
+            }
         }
     }
-    /** SwingUtilities.findDisplayedMnemonicIndex: the first occurrence of the mnemonic in either case. */
-    private static int displayedMnemonicIndex(String text, int mnemonic) {
-        if (text == null || mnemonic == '\0') return -1;
-        char upper = Character.toUpperCase((char) mnemonic), lower = Character.toLowerCase((char) mnemonic);
-        int u = text.indexOf(upper), l = text.indexOf(lower);
-        if (u == -1) return l;
-        if (l == -1) return u;
-        return Math.min(u, l);
+
+    /**
+     * Returns the model associated with this tabbedpane.
+     *
+     * @return the {@code SingleSelectionModel} associated with this tabbedpane
+     * @see #setModel
+     */
+    public SingleSelectionModel getModel() {
+        return model;
     }
-    public int getSelectedIndex() { return selectedIndex; }
-    public void setSelectedIndex(int index) {
-        if(index < -1 || index >= tabs.size())throw new IndexOutOfBoundsException("tab index");
-        if (index == this.selectedIndex) return;
-        this.selectedIndex = index;
-        int visible=visibleTabCount();
-        if(index>=0&&visible>0){if(index<firstVisibleTab)firstVisibleTab=index;else if(index>=firstVisibleTab+visible)firstVisibleTab=index-visible+1;}
-        clampTabOffset();
-        // Only the selected tab's component is visible; everything else hidden so paint
-        // walker skips it.
-        for (int i = 0; i < tabs.size(); i++) {
-            Component c = tabs.get(i);
-            if (c != null) c.setVisible(i == index);
+
+    /**
+     * Sets the model to be used with this tabbedpane.
+     *
+     * @param model the model to be used
+     * @see #getModel
+     */
+    public void setModel(SingleSelectionModel model) {
+        SingleSelectionModel oldModel = getModel();
+
+        if (oldModel != null) {
+            oldModel.removeChangeListener(changeListener);
+            changeListener = null;
         }
-        javax.swing.event.ChangeEvent ev = new javax.swing.event.ChangeEvent(this);
-        for (javax.swing.event.ChangeListener l : new java.util.ArrayList<>(changeListeners)) {
-            l.stateChanged(ev);
+
+        this.model = model;
+
+        if (model != null) {
+            changeListener = createChangeListener();
+            model.addChangeListener(changeListener);
         }
-        // Don't call doLayout directly — the next frame's validate() cascade will pick
-        // up the new preferred size and re-flow the parent (avoids re-entrancy with
-        // ClientUI.Layout which itself calls setSize on us).
+
+        firePropertyChange("model", oldModel, model);
         repaint();
     }
-    public Component getSelectedComponent() { return selectedIndex < 0 || selectedIndex >= tabs.size() ? null : tabs.get(selectedIndex); }
-    public void setSelectedComponent(Component c) { int index=tabs.indexOf(c);if(index<0)throw new IllegalArgumentException("component is not a tab");setSelectedIndex(index); }
-    public void addTab(String title, Component component) { addTab(title, null, component, null); }
-    public void addTab(String title, Icon icon, Component component) { addTab(title, icon, component, null); }
-    public void addTab(String title, Icon icon, Component component, String tip) { insertTab(title,icon,component,tip,tabs.size()); }
-    public void insertTab(String title,Icon icon,Component component,String tip,int index) {
-        if(index<0||index>tabs.size())throw new IndexOutOfBoundsException("tab index");
-        int existing=component==null?-1:tabs.indexOf(component);if(existing>=0){removeTabAt(existing);if(existing<index)index--;}
-        Page page=new Page();page.tip=tip;if(tip!=null)ToolTipManager.sharedInstance().registerComponent(this);tabs.add(index,component);titles.add(index,title==null?"":title);icons.add(index,icon);pages.add(index,page);
-        if(component!=null){super.add(component);component.setVisible(false);}
-        if(tabs.size()==1)setSelectedIndex(0);else if(selectedIndex>=index)selectedIndex++;
-        updateVisibleTabs();revalidate();repaint();
-    }
-    private void updateVisibleTabs(){for(int i=0;i<tabs.size();i++)if(tabs.get(i)!=null)tabs.get(i).setVisible(i==selectedIndex);}
-    public Component add(Component component) { addTab(component==null?"":component.getName(),component);return component; }
-    public Component add(String title,Component component) { addTab(title,component);return component; }
-    public void remove(Component component) { int index=tabs.indexOf(component);if(index>=0)removeTabAt(index);else removeChild(component); }
-    public void remove(int index) { removeTabAt(index); }
+
     /**
-     * Drops a child by its container index, as the JDK's removeTabAt does: Container.remove(Component)
-     * dispatches to remove(int), which on this class means a tab index.
+     * Returns the placement of the tabs for this tabbedpane.
+     *
+     * @return an {@code int} specifying the placement for the tabs
+     * @see #setTabPlacement
      */
-    private void removeChild(Component child) {
-        if (child == null) return;
-        Component[] children = getComponents();
-        for (int i = children.length - 1; i >= 0; i--) {
-            if (children[i] == child) { super.remove(i); return; }
+    public int getTabPlacement() {
+        return tabPlacement;
+    }
+
+    /**
+     * Sets the tab placement for this tabbedpane.
+     * Possible values are:<ul>
+     * <li><code>JTabbedPane.TOP</code>
+     * <li><code>JTabbedPane.BOTTOM</code>
+     * <li><code>JTabbedPane.LEFT</code>
+     * <li><code>JTabbedPane.RIGHT</code>
+     * </ul>
+     * The default value, if not set, is <code>SwingConstants.TOP</code>.
+     *
+     * @param tabPlacement the placement for the tabs relative to the content
+     * @exception IllegalArgumentException if tab placement value isn't one
+     *                          of the above valid values
+     */
+    public void setTabPlacement(int tabPlacement) {
+        checkTabPlacement(tabPlacement);
+        if (this.tabPlacement != tabPlacement) {
+            int oldValue = this.tabPlacement;
+            this.tabPlacement = tabPlacement;
+            firePropertyChange("tabPlacement", oldValue, tabPlacement);
+            revalidate();
+            repaint();
         }
     }
+
+    private static void checkTabPlacement(int tabPlacement) {
+        if (tabPlacement != TOP && tabPlacement != LEFT &&
+            tabPlacement != BOTTOM && tabPlacement != RIGHT) {
+            throw new IllegalArgumentException("illegal tab placement:"
+                    + " must be TOP, BOTTOM, LEFT, or RIGHT");
+        }
+    }
+
+    /**
+     * Returns the policy used by the tabbedpane to layout the tabs when all the
+     * tabs will not fit within a single run.
+     *
+     * @return an {@code int} specifying the policy used to layout the tabs
+     * @see #setTabLayoutPolicy
+     * @since 1.4
+     */
+    public int getTabLayoutPolicy() {
+        return tabLayoutPolicy;
+    }
+
+   /**
+     * Sets the policy which the tabbedpane will use in laying out the tabs
+     * when all the tabs will not fit within a single run.
+     * Possible values are:
+     * <ul>
+     * <li><code>JTabbedPane.WRAP_TAB_LAYOUT</code>
+     * <li><code>JTabbedPane.SCROLL_TAB_LAYOUT</code>
+     * </ul>
+     *
+     * The default value, if not set by the UI, is <code>JTabbedPane.WRAP_TAB_LAYOUT</code>.
+     * <p>
+     * Some look and feels might only support a subset of the possible
+     * layout policies, in which case the value of this property may be
+     * ignored.
+     *
+     * @param tabLayoutPolicy the policy used to layout the tabs
+     * @exception IllegalArgumentException if layoutPolicy value isn't one
+     *                          of the above valid values
+     * @see #getTabLayoutPolicy
+     * @since 1.4
+     */
+    public void setTabLayoutPolicy(int tabLayoutPolicy) {
+        checkTabLayoutPolicy(tabLayoutPolicy);
+        if (this.tabLayoutPolicy != tabLayoutPolicy) {
+            int oldValue = this.tabLayoutPolicy;
+            this.tabLayoutPolicy = tabLayoutPolicy;
+            firePropertyChange("tabLayoutPolicy", oldValue, tabLayoutPolicy);
+            revalidate();
+            repaint();
+        }
+    }
+
+    private static void checkTabLayoutPolicy(int tabLayoutPolicy) {
+        if (tabLayoutPolicy != WRAP_TAB_LAYOUT
+                && tabLayoutPolicy != SCROLL_TAB_LAYOUT) {
+            throw new IllegalArgumentException("illegal tab layout policy:"
+                    + " must be WRAP_TAB_LAYOUT or SCROLL_TAB_LAYOUT");
+        }
+    }
+
+    /**
+     * Returns the currently selected index for this tabbedpane.
+     * Returns -1 if there is no currently selected tab.
+     *
+     * @return the index of the selected tab
+     * @see #setSelectedIndex
+     */
+    @Transient
+    public int getSelectedIndex() {
+        return model.getSelectedIndex();
+    }
+
+    /**
+     * Sets the selected index for this tabbedpane. The index must be
+     * a valid tab index or -1, which indicates that no tab should be selected
+     * (can also be used when there are no tabs in the tabbedpane).  If a -1
+     * value is specified when the tabbedpane contains one or more tabs, then
+     * the results will be implementation defined.
+     *
+     * @param index  the index to be selected
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < -1 || index >= tab count)}
+     *
+     * @see #getSelectedIndex
+     * @see SingleSelectionModel#setSelectedIndex
+     */
+    public void setSelectedIndex(int index) {
+        if (index != -1) {
+            checkIndex(index);
+        }
+        setSelectedIndexImpl(index, true);
+    }
+
+
+    private void setSelectedIndexImpl(int index, boolean doAccessibleChanges) {
+        int oldIndex = model.getSelectedIndex();
+        Page oldPage = null, newPage = null;
+        String oldName = null;
+
+        doAccessibleChanges = doAccessibleChanges && (oldIndex != index);
+
+        if (doAccessibleChanges) {
+            if (accessibleContext != null) {
+                oldName = accessibleContext.getAccessibleName();
+            }
+
+            if (oldIndex >= 0) {
+                oldPage = pages.get(oldIndex);
+            }
+
+            if (index >= 0) {
+                newPage = pages.get(index);
+            }
+        }
+
+        model.setSelectedIndex(index);
+
+        if (doAccessibleChanges) {
+            changeAccessibleSelection(oldPage, oldName, newPage);
+        }
+    }
+
+    private void changeAccessibleSelection(Page oldPage, String oldName, Page newPage) {
+        if (accessibleContext == null) {
+            return;
+        }
+
+        if (oldPage != null) {
+            oldPage.firePropertyChange(AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                                       AccessibleState.SELECTED, null);
+        }
+
+        if (newPage != null) {
+            newPage.firePropertyChange(AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                                       null, AccessibleState.SELECTED);
+        }
+
+        accessibleContext.firePropertyChange(
+            AccessibleContext.ACCESSIBLE_NAME_PROPERTY,
+            oldName,
+            accessibleContext.getAccessibleName());
+    }
+
+    /**
+     * Returns the currently selected component for this tabbedpane.
+     * Returns <code>null</code> if there is no currently selected tab.
+     *
+     * @return the component corresponding to the selected tab
+     * @see #setSelectedComponent
+     */
+    @Transient
+    public Component getSelectedComponent() {
+        int index = getSelectedIndex();
+        if (index == -1) {
+            return null;
+        }
+        return getComponentAt(index);
+    }
+
+    /**
+     * Sets the selected component for this tabbedpane.  This
+     * will automatically set the <code>selectedIndex</code> to the index
+     * corresponding to the specified component.
+     *
+     * @param c the selected {@code Component} for this {@code TabbedPane}
+     * @exception IllegalArgumentException if component not found in tabbed
+     *          pane
+     * @see #getSelectedComponent
+     */
+    public void setSelectedComponent(Component c) {
+        int index = indexOfComponent(c);
+        if (index != -1) {
+            setSelectedIndex(index);
+        } else {
+            throw new IllegalArgumentException("component not found in tabbed pane");
+        }
+    }
+
+    /**
+     * Inserts a new tab for the given component, at the given index,
+     * represented by the given title and/or icon, either of which may
+     * be {@code null}.
+     *
+     * @param title the title to be displayed on the tab
+     * @param icon the icon to be displayed on the tab
+     * @param component the component to be displayed when this tab is clicked.
+     * @param tip the tooltip to be displayed for this tab
+     * @param index the position to insert this new tab
+     *       ({@code > 0 and <= getTabCount()})
+     *
+     * @throws IndexOutOfBoundsException if the index is out of range
+     *         ({@code < 0 or > getTabCount()})
+     *
+     * @see #addTab
+     * @see #removeTabAt
+     */
+    public void insertTab(String title, Icon icon, Component component, String tip, int index) {
+        int newIndex = index;
+
+        // If component already exists, remove corresponding
+        // tab so that new tab gets added correctly
+        // Note: we are allowing component=null because of compatibility,
+        // but we really should throw an exception because much of the
+        // rest of the JTabbedPane implementation isn't designed to deal
+        // with null components for tabs.
+        int removeIndex = indexOfComponent(component);
+        if (component != null && removeIndex != -1) {
+            removeTabAt(removeIndex);
+            if (newIndex > removeIndex) {
+                newIndex--;
+            }
+        }
+
+        int selectedIndex = getSelectedIndex();
+
+        pages.add(
+            newIndex,
+            new Page(this, title != null? title : "", icon, null, component, tip));
+
+
+        if (component != null) {
+            addImpl(component, null, -1);
+            component.setVisible(false);
+        } else {
+            firePropertyChange("indexForNullComponent", -1, index);
+        }
+
+        if (pages.size() == 1) {
+            setSelectedIndex(0);
+        }
+
+        if (selectedIndex >= newIndex) {
+            setSelectedIndexImpl(selectedIndex + 1, false);
+        }
+
+        if (!haveRegistered && tip != null) {
+            ToolTipManager.sharedInstance().registerComponent(this);
+            haveRegistered = true;
+        }
+
+        if (accessibleContext != null) {
+            accessibleContext.firePropertyChange(
+                    AccessibleContext.ACCESSIBLE_VISIBLE_DATA_PROPERTY,
+                    null, component);
+        }
+        revalidate();
+        repaint();
+    }
+
+    /**
+     * Adds a <code>component</code> and <code>tip</code>
+     * represented by a <code>title</code> and/or <code>icon</code>,
+     * either of which can be <code>null</code>.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param title the title to be displayed in this tab
+     * @param icon the icon to be displayed in this tab
+     * @param component the component to be displayed when this tab is clicked
+     * @param tip the tooltip to be displayed for this tab
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public void addTab(String title, Icon icon, Component component, String tip) {
+        insertTab(title, icon, component, tip, pages.size());
+    }
+
+    /**
+     * Adds a <code>component</code> represented by a <code>title</code>
+     * and/or <code>icon</code>, either of which can be <code>null</code>.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param title the title to be displayed in this tab
+     * @param icon the icon to be displayed in this tab
+     * @param component the component to be displayed when this tab is clicked
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public void addTab(String title, Icon icon, Component component) {
+        insertTab(title, icon, component, null, pages.size());
+    }
+
+    /**
+     * Adds a <code>component</code> represented by a <code>title</code>
+     * and no icon.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param title the title to be displayed in this tab
+     * @param component the component to be displayed when this tab is clicked
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public void addTab(String title, Component component) {
+        insertTab(title, null, component, null, pages.size());
+    }
+
+    /**
+     * Adds a <code>component</code> with a tab title defaulting to
+     * the name of the component which is the result of calling
+     * <code>component.getName</code>.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param component the component to be displayed when this tab is clicked
+     * @return the component
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public Component add(Component component) {
+        if (!(component instanceof UIResource)) {
+            addTab(component.getName(), component);
+        } else {
+            super.add(component);
+        }
+        return component;
+    }
+
+    /**
+     * Adds a <code>component</code> with the specified tab title.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param title the title to be displayed in this tab
+     * @param component the component to be displayed when this tab is clicked
+     * @return the component
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public Component add(String title, Component component) {
+        if (!(component instanceof UIResource)) {
+            addTab(title, component);
+        } else {
+            super.add(title, component);
+        }
+        return component;
+    }
+
+    /**
+     * Adds a <code>component</code> at the specified tab index with a tab
+     * title defaulting to the name of the component.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param component the component to be displayed when this tab is clicked
+     * @param index the position to insert this new tab
+     * @return the component
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public Component add(Component component, int index) {
+        if (!(component instanceof UIResource)) {
+            // Container.add() interprets -1 as "append", so convert
+            // the index appropriately to be handled by the vector
+            insertTab(component.getName(), null, component, null,
+                      index == -1? getTabCount() : index);
+        } else {
+            super.add(component, index);
+        }
+        return component;
+    }
+
+    /**
+     * Adds a <code>component</code> to the tabbed pane.
+     * If <code>constraints</code> is a <code>String</code> or an
+     * <code>Icon</code>, it will be used for the tab title,
+     * otherwise the component's name will be used as the tab title.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param component the component to be displayed when this tab is clicked
+     * @param constraints the object to be displayed in the tab
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public void add(Component component, Object constraints) {
+        if (!(component instanceof UIResource)) {
+            if (constraints instanceof String) {
+                addTab((String)constraints, component);
+            } else if (constraints instanceof Icon) {
+                addTab(null, (Icon)constraints, component);
+            } else {
+                add(component);
+            }
+        } else {
+            super.add(component, constraints);
+        }
+    }
+
+    /**
+     * Adds a <code>component</code> at the specified tab index.
+     * If <code>constraints</code> is a <code>String</code> or an
+     * <code>Icon</code>, it will be used for the tab title,
+     * otherwise the component's name will be used as the tab title.
+     * Cover method for <code>insertTab</code>.
+     *
+     * @param component the component to be displayed when this tab is clicked
+     * @param constraints the object to be displayed in the tab
+     * @param index the position to insert this new tab
+     *
+     * @see #insertTab
+     * @see #removeTabAt
+     */
+    public void add(Component component, Object constraints, int index) {
+        if (!(component instanceof UIResource)) {
+
+            Icon icon = constraints instanceof Icon? (Icon)constraints : null;
+            String title = constraints instanceof String? (String)constraints : null;
+            // Container.add() interprets -1 as "append", so convert
+            // the index appropriately to be handled by the vector
+            insertTab(title, icon, component, null, index == -1? getTabCount() : index);
+        } else {
+            super.add(component, constraints, index);
+        }
+    }
+
+    private void clearAccessibleParent(Component c) {
+        AccessibleContext ac = c.getAccessibleContext();
+        if (ac != null) {
+            ac.setAccessibleParent(null);
+        }
+    }
+
+    /**
+     * Removes the tab at <code>index</code>.
+     * After the component associated with <code>index</code> is removed,
+     * its visibility is reset to true to ensure it will be visible
+     * if added to other containers.
+     * @param index the index of the tab to be removed
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #addTab
+     * @see #insertTab
+     */
+    @SuppressWarnings("deprecation")
     public void removeTabAt(int index) {
         checkIndex(index);
-        Component removed=tabs.remove(index);titles.remove(index);icons.remove(index);Page page=pages.remove(index);
-        removeChild(removed);removeChild(page.tabComponent);
-        int previous=selectedIndex;
-        if(previous==index){selectedIndex=-2;setSelectedIndex(tabs.isEmpty()?-1:Math.min(index,tabs.size()-1));}
-        else if(previous>index)selectedIndex--;
-        updateVisibleTabs();revalidate();repaint();
+
+        Component component = getComponentAt(index);
+        boolean shouldChangeFocus = false;
+        int selected = getSelectedIndex();
+        String oldName = null;
+
+        /* if we're about to remove the visible component */
+        if (component == visComp) {
+            shouldChangeFocus = (SwingUtilities.findFocusOwner(visComp) != null);
+            visComp = null;
+        }
+
+        if (accessibleContext != null) {
+            /* if we're removing the selected page */
+            if (index == selected) {
+                /* fire an accessible notification that it's unselected */
+                pages.get(index).firePropertyChange(
+                    AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                    AccessibleState.SELECTED, null);
+
+                oldName = accessibleContext.getAccessibleName();
+            }
+
+            accessibleContext.firePropertyChange(
+                    AccessibleContext.ACCESSIBLE_VISIBLE_DATA_PROPERTY,
+                    component, null);
+        }
+
+        // Force the tabComponent to be cleaned up.
+        setTabComponentAt(index, null);
+        pages.remove(index);
+
+        // NOTE 4/15/2002 (joutwate):
+        // This fix is implemented using client properties since there is
+        // currently no IndexPropertyChangeEvent.  Once
+        // IndexPropertyChangeEvents have been added this code should be
+        // modified to use it.
+        putClientProperty("__index_to_remove__", Integer.valueOf(index));
+
+        /* if the selected tab is after the removal */
+        if (selected > index) {
+            setSelectedIndexImpl(selected - 1, false);
+
+        /* if the selected tab is the last tab */
+        } else if (selected >= getTabCount()) {
+            setSelectedIndexImpl(selected - 1, false);
+            Page newSelected = (selected != 0)
+                ? pages.get(selected - 1)
+                : null;
+
+            changeAccessibleSelection(null, oldName, newSelected);
+
+        /* selected index hasn't changed, but the associated tab has */
+        } else if (index == selected) {
+            fireStateChanged();
+            changeAccessibleSelection(null, oldName, pages.get(index));
+        }
+
+        // We can't assume the tab indices correspond to the
+        // container's children array indices, so make sure we
+        // remove the correct child!
+        if (component != null) {
+            Component[] components = getComponents();
+            for (int i = components.length; --i >= 0; ) {
+                if (components[i] == component) {
+                    super.remove(i);
+                    component.setVisible(true);
+                    clearAccessibleParent(component);
+                    break;
+                }
+            }
+        }
+
+        if (shouldChangeFocus) {
+            SwingUtilities2.tabbedPaneChangeFocusTo(getSelectedComponent());
+        }
+
+        revalidate();
+        repaint();
     }
-    public void removeAll() { while(!tabs.isEmpty())removeTabAt(tabs.size()-1); }
-    public int getTabCount() { return tabs.size(); }
+
     /**
-     * Whether the delegate owns tab geometry, layout and painting: the JDK's arrangement for every
-     * placement but RIGHT. RIGHT is the RuneLite sidebar, whose fixed-slot icon strip the pane keeps
-     * drawing itself; a Basic delegate answers from the pane there.
+     * Removes the specified <code>Component</code> from the
+     * <code>JTabbedPane</code>. The method does nothing
+     * if the <code>component</code> is null.
+     *
+     * @param component the component to remove from the tabbedpane
+     * @see #addTab
+     * @see #removeTabAt
      */
-    private boolean uiGeometry() { return ui != null && tabPlacement != RIGHT; }
-    private javax.swing.plaf.TabbedPaneUI geometryDelegate() { return uiGeometry() ? getUI() : null; }
-    public int getTabRunCount() { javax.swing.plaf.TabbedPaneUI delegate=geometryDelegate();return delegate!=null?delegate.getTabRunCount(this):tabs.isEmpty()?0:1; }
-    public String getTitleAt(int index) { return titles.get(index); }
-    public void setTitleAt(int index, String title) { checkIndex(index);titles.set(index, title);Page page=pages.get(index);if(page.mnemonic!=-1)page.displayedMnemonic=displayedMnemonicIndex(title,page.mnemonic);revalidate();repaint(); }
-    public Icon getIconAt(int index) { return icons.get(index); }
-    public void setIconAt(int index, Icon icon) { icons.set(index,icon);revalidate();repaint(); }
-    public Icon getDisabledIconAt(int index) { return pages.get(index).disabledIcon; }
-    public void setDisabledIconAt(int index, Icon value) { pages.get(index).disabledIcon=value;repaint(); }
-    public String getToolTipTextAt(int index) { return pages.get(index).tip; }
-    public void setToolTipTextAt(int index, String value) { pages.get(index).tip=value;if(value!=null)ToolTipManager.sharedInstance().registerComponent(this);repaint(); }
-    /** The JDK's per-tab tip: the tab under the pointer (disabled tabs included), else the pane's own. */
-    @Override public String getToolTipText(java.awt.event.MouseEvent event) {
-        int index=indexAtLocation(event.getX(),event.getY());
-        if(index>=0&&index<pages.size())return pages.get(index).tip;
+    public void remove(Component component) {
+        int index = indexOfComponent(component);
+        if (index != -1) {
+            removeTabAt(index);
+        } else {
+            // Container#remove(comp) invokes Container#remove(int)
+            // so make sure JTabbedPane#remove(int) isn't called here
+            Component[] children = getComponents();
+            for (int i=0; i < children.length; i++) {
+                if (component == children[i]) {
+                    super.remove(i);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes the tab and component which corresponds to the specified index.
+     *
+     * @param index the index of the component to remove from the
+     *          <code>tabbedpane</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     * @see #addTab
+     * @see #removeTabAt
+     */
+    public void remove(int index) {
+        removeTabAt(index);
+    }
+
+    /**
+     * Removes all the tabs and their corresponding components
+     * from the <code>tabbedpane</code>.
+     *
+     * @see #addTab
+     * @see #removeTabAt
+     */
+    public void removeAll() {
+        setSelectedIndexImpl(-1, true);
+
+        int tabCount = getTabCount();
+        // We invoke removeTabAt for each tab, otherwise we may end up
+        // removing Components added by the UI.
+        while (tabCount-- > 0) {
+            removeTabAt(tabCount);
+        }
+    }
+
+    /**
+     * Returns the number of tabs in this <code>tabbedpane</code>.
+     *
+     * @return an integer specifying the number of tabbed pages
+     */
+    public int getTabCount() {
+        return pages.size();
+    }
+
+    /**
+     * Returns the number of tab runs currently used to display
+     * the tabs.
+     * @return an integer giving the number of rows if the
+     *          <code>tabPlacement</code>
+     *          is <code>TOP</code> or <code>BOTTOM</code>
+     *          and the number of columns if
+     *          <code>tabPlacement</code>
+     *          is <code>LEFT</code> or <code>RIGHT</code>,
+     *          or 0 if there is no UI set on this <code>tabbedpane</code>
+     */
+    public int getTabRunCount() {
+        if (ui != null) {
+            return ((TabbedPaneUI)ui).getTabRunCount(this);
+        }
+        return 0;
+    }
+
+
+// Getters for the Pages
+
+    /**
+     * Returns the tab title at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return the title at <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     * @see #setTitleAt
+     */
+    public String getTitleAt(int index) {
+        return pages.get(index).title;
+    }
+
+    /**
+     * Returns the tab icon at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return the icon at <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setIconAt
+     */
+    public Icon getIconAt(int index) {
+        return pages.get(index).icon;
+    }
+
+    /**
+     * Returns the tab disabled icon at <code>index</code>.
+     * If the tab disabled icon doesn't exist at <code>index</code>
+     * this will forward the call to the look and feel to construct
+     * an appropriate disabled Icon from the corresponding enabled
+     * Icon. Some look and feels might not render the disabled Icon,
+     * in which case it won't be created.
+     *
+     * @param index  the index of the item being queried
+     * @return the icon at <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setDisabledIconAt
+     */
+    public Icon getDisabledIconAt(int index) {
+        Page page = pages.get(index);
+        if (page.disabledIcon == null) {
+            page.disabledIcon = UIManager.getLookAndFeel().getDisabledIcon(this, page.icon);
+        }
+        return page.disabledIcon;
+    }
+
+    /**
+     * Returns the tab tooltip text at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return a string containing the tool tip text at <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setToolTipTextAt
+     * @since 1.3
+     */
+    public String getToolTipTextAt(int index) {
+        return pages.get(index).tip;
+    }
+
+    /**
+     * Returns the tab background color at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return the <code>Color</code> of the tab background at
+     *          <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setBackgroundAt
+     */
+    public Color getBackgroundAt(int index) {
+        return pages.get(index).getBackground();
+    }
+
+    /**
+     * Returns the tab foreground color at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return the <code>Color</code> of the tab foreground at
+     *          <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setForegroundAt
+     */
+    public Color getForegroundAt(int index) {
+        return pages.get(index).getForeground();
+    }
+
+    /**
+     * Returns whether or not the tab at <code>index</code> is
+     * currently enabled.
+     *
+     * @param index  the index of the item being queried
+     * @return true if the tab at <code>index</code> is enabled;
+     *          false otherwise
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setEnabledAt
+     */
+    public boolean isEnabledAt(int index) {
+        return pages.get(index).isEnabled();
+    }
+
+    /**
+     * Returns the component at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return the <code>Component</code> at <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setComponentAt
+     */
+    public Component getComponentAt(int index) {
+        return pages.get(index).component;
+    }
+
+    /**
+     * Returns the keyboard mnemonic for accessing the specified tab.
+     * The mnemonic is the key which when combined with the look and feel's
+     * mouseless modifier (usually Alt) will activate the specified
+     * tab.
+     *
+     * @since 1.4
+     * @param tabIndex the index of the tab that the mnemonic refers to
+     * @return the key code which represents the mnemonic;
+     *         -1 if a mnemonic is not specified for the tab
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            (<code>tabIndex</code> &lt; 0 ||
+     *              <code>tabIndex</code> &gt;= tab count)
+     * @see #setDisplayedMnemonicIndexAt(int,int)
+     * @see #setMnemonicAt(int,int)
+     */
+    public int getMnemonicAt(int tabIndex) {
+        checkIndex(tabIndex);
+
+        Page page = pages.get(tabIndex);
+        return page.getMnemonic();
+    }
+
+    /**
+     * Returns the character, as an index, that the look and feel should
+     * provide decoration for as representing the mnemonic character.
+     *
+     * @since 1.4
+     * @param tabIndex the index of the tab that the mnemonic refers to
+     * @return index representing mnemonic character if one exists;
+     *    otherwise returns -1
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            (<code>tabIndex</code> &lt; 0 ||
+     *              <code>tabIndex</code> &gt;= tab count)
+     * @see #setDisplayedMnemonicIndexAt(int,int)
+     * @see #setMnemonicAt(int,int)
+     */
+    public int getDisplayedMnemonicIndexAt(int tabIndex) {
+        checkIndex(tabIndex);
+
+        Page page = pages.get(tabIndex);
+        return page.getDisplayedMnemonicIndex();
+    }
+
+    /**
+     * Returns the tab bounds at <code>index</code>.  If the tab at
+     * this index is not currently visible in the UI, then returns
+     * <code>null</code>.
+     * If there is no UI set on this <code>tabbedpane</code>,
+     * then returns <code>null</code>.
+     *
+     * @param index the index to be queried
+     * @return a <code>Rectangle</code> containing the tab bounds at
+     *          <code>index</code>, or <code>null</code> if tab at
+     *          <code>index</code> is not currently visible in the UI,
+     *          or if there is no UI set on this <code>tabbedpane</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     */
+    public Rectangle getBoundsAt(int index) {
+        checkIndex(index);
+        if (ui != null) {
+            return ((TabbedPaneUI)ui).getTabBounds(this, index);
+        }
+        return null;
+    }
+
+
+// Setters for the Pages
+
+    /**
+     * Sets the title at <code>index</code> to <code>title</code> which
+     * can be <code>null</code>.
+     * The title is not shown if a tab component for this tab was specified.
+     * An internal exception is raised if there is no tab at that index.
+     *
+     * @param index the tab index where the title should be set
+     * @param title the title to be displayed in the tab
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #getTitleAt
+     * @see #setTabComponentAt
+     */
+    public void setTitleAt(int index, String title) {
+        Page page = pages.get(index);
+        String oldTitle =page.title;
+        page.title = title;
+
+        if (oldTitle != title) {
+            firePropertyChange("indexForTitle", -1, index);
+        }
+        page.updateDisplayedMnemonicIndex();
+        if ((oldTitle != title) && (accessibleContext != null)) {
+            accessibleContext.firePropertyChange(
+                    AccessibleContext.ACCESSIBLE_VISIBLE_DATA_PROPERTY,
+                    oldTitle, title);
+        }
+        if (title == null || oldTitle == null ||
+            !title.equals(oldTitle)) {
+            revalidate();
+            repaint();
+        }
+    }
+
+    /**
+     * Sets the icon at <code>index</code> to <code>icon</code> which can be
+     * <code>null</code>. This does not set disabled icon at <code>icon</code>.
+     * If the new Icon is different than the current Icon and disabled icon
+     * is not explicitly set, the LookAndFeel will be asked to generate a disabled
+     * Icon. To explicitly set disabled icon, use <code>setDisableIconAt()</code>.
+     * The icon is not shown if a tab component for this tab was specified.
+     * An internal exception is raised if there is no tab at that index.
+     *
+     * @param index the tab index where the icon should be set
+     * @param icon the icon to be displayed in the tab
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setDisabledIconAt
+     * @see #getIconAt
+     * @see #getDisabledIconAt
+     * @see #setTabComponentAt
+     */
+    public void setIconAt(int index, Icon icon) {
+        Page page = pages.get(index);
+        Icon oldIcon = page.icon;
+        if (icon != oldIcon) {
+            page.icon = icon;
+
+            /* If the default icon has really changed and we had
+             * generated the disabled icon for this page, then
+             * clear the disabledIcon field of the page.
+             */
+            if (page.disabledIcon instanceof UIResource) {
+                page.disabledIcon = null;
+            }
+
+            // Fire the accessibility Visible data change
+            if (accessibleContext != null) {
+                accessibleContext.firePropertyChange(
+                        AccessibleContext.ACCESSIBLE_VISIBLE_DATA_PROPERTY,
+                        oldIcon, icon);
+            }
+            revalidate();
+            repaint();
+        }
+    }
+
+    /**
+     * Sets the disabled icon at <code>index</code> to <code>icon</code>
+     * which can be <code>null</code>.
+     * An internal exception is raised if there is no tab at that index.
+     *
+     * @param index the tab index where the disabled icon should be set
+     * @param disabledIcon the icon to be displayed in the tab when disabled
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #getDisabledIconAt
+     */
+    public void setDisabledIconAt(int index, Icon disabledIcon) {
+        Icon oldIcon = pages.get(index).disabledIcon;
+        pages.get(index).disabledIcon = disabledIcon;
+        if (disabledIcon != oldIcon && !isEnabledAt(index)) {
+            revalidate();
+            repaint();
+        }
+    }
+
+    /**
+     * Sets the tooltip text at <code>index</code> to <code>toolTipText</code>
+     * which can be <code>null</code>.
+     * An internal exception is raised if there is no tab at that index.
+     *
+     * @param index the tab index where the tooltip text should be set
+     * @param toolTipText the tooltip text to be displayed for the tab
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #getToolTipTextAt
+     * @since 1.3
+     */
+    public void setToolTipTextAt(int index, String toolTipText) {
+        String oldToolTipText = pages.get(index).tip;
+        pages.get(index).tip = toolTipText;
+
+        if ((oldToolTipText != toolTipText) && (accessibleContext != null)) {
+            accessibleContext.firePropertyChange(
+                    AccessibleContext.ACCESSIBLE_VISIBLE_DATA_PROPERTY,
+                    oldToolTipText, toolTipText);
+        }
+        if (!haveRegistered && toolTipText != null) {
+            ToolTipManager.sharedInstance().registerComponent(this);
+            haveRegistered = true;
+        }
+    }
+
+    /**
+     * Sets the background color at <code>index</code> to
+     * <code>background</code>
+     * which can be <code>null</code>, in which case the tab's background color
+     * will default to the background color of the <code>tabbedpane</code>.
+     * An internal exception is raised if there is no tab at that index.
+     * <p>
+     * It is up to the look and feel to honor this property, some may
+     * choose to ignore it.
+     *
+     * @param index the tab index where the background should be set
+     * @param background the color to be displayed in the tab's background
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #getBackgroundAt
+     */
+    public void setBackgroundAt(int index, Color background) {
+        Color oldBg = pages.get(index).background;
+        pages.get(index).setBackground(background);
+        if (background == null || oldBg == null ||
+            !background.equals(oldBg)) {
+            Rectangle tabBounds = getBoundsAt(index);
+            if (tabBounds != null) {
+                repaint(tabBounds);
+            }
+        }
+    }
+
+    /**
+     * Sets the foreground color at <code>index</code> to
+     * <code>foreground</code> which can be
+     * <code>null</code>, in which case the tab's foreground color
+     * will default to the foreground color of this <code>tabbedpane</code>.
+     * An internal exception is raised if there is no tab at that index.
+     * <p>
+     * It is up to the look and feel to honor this property, some may
+     * choose to ignore it.
+     *
+     * @param index the tab index where the foreground should be set
+     * @param foreground the color to be displayed as the tab's foreground
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #getForegroundAt
+     */
+    public void setForegroundAt(int index, Color foreground) {
+        Color oldFg = pages.get(index).foreground;
+        pages.get(index).setForeground(foreground);
+        if (foreground == null || oldFg == null ||
+            !foreground.equals(oldFg)) {
+            Rectangle tabBounds = getBoundsAt(index);
+            if (tabBounds != null) {
+                repaint(tabBounds);
+            }
+        }
+    }
+
+    /**
+     * Sets whether or not the tab at <code>index</code> is enabled.
+     * An internal exception is raised if there is no tab at that index.
+     *
+     * @param index the tab index which should be enabled/disabled
+     * @param enabled whether or not the tab should be enabled
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #isEnabledAt
+     */
+    public void setEnabledAt(int index, boolean enabled) {
+        boolean oldEnabled = pages.get(index).isEnabled();
+        pages.get(index).setEnabled(enabled);
+        if (enabled != oldEnabled) {
+            revalidate();
+            repaint();
+        }
+    }
+
+    /**
+     * Sets the component at <code>index</code> to <code>component</code>.
+     * An internal exception is raised if there is no tab at that index.
+     *
+     * @param index the tab index where this component is being placed
+     * @param component the component for the tab
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #getComponentAt
+     */
+    @SuppressWarnings("deprecation")
+    public void setComponentAt(int index, Component component) {
+        Page page = pages.get(index);
+        if (component != page.component) {
+            boolean shouldChangeFocus = false;
+
+            if (page.component != null) {
+                shouldChangeFocus =
+                    (SwingUtilities.findFocusOwner(page.component) != null);
+
+                // REMIND(aim): this is really silly;
+                // why not if (page.component.getParent() == this) remove(component)
+                synchronized(getTreeLock()) {
+                    int count = getComponentCount();
+                    Component[] children = getComponents();
+                    for (int i = 0; i < count; i++) {
+                        if (children[i] == page.component) {
+                            super.remove(i);
+                            clearAccessibleParent(children[i]);
+                        }
+                    }
+                }
+            }
+
+            page.component = component;
+            boolean selectedPage = (getSelectedIndex() == index);
+
+            if (selectedPage) {
+                this.visComp = component;
+            }
+
+            if (component != null) {
+                component.setVisible(selectedPage);
+                addImpl(component, null, -1);
+
+                if (shouldChangeFocus) {
+                    SwingUtilities2.tabbedPaneChangeFocusTo(component);
+                }
+            } else {
+                repaint();
+            }
+
+            revalidate();
+        }
+    }
+
+    /**
+     * Provides a hint to the look and feel as to which character in the
+     * text should be decorated to represent the mnemonic. Not all look and
+     * feels may support this. A value of -1 indicates either there is
+     * no mnemonic for this tab, or you do not wish the mnemonic to be
+     * displayed for this tab.
+     * <p>
+     * The value of this is updated as the properties relating to the
+     * mnemonic change (such as the mnemonic itself, the text...).
+     * You should only ever have to call this if
+     * you do not wish the default character to be underlined. For example, if
+     * the text at tab index 3 was 'Apple Price', with a mnemonic of 'p',
+     * and you wanted the 'P'
+     * to be decorated, as 'Apple <u>P</u>rice', you would have to invoke
+     * <code>setDisplayedMnemonicIndex(3, 6)</code> after invoking
+     * <code>setMnemonicAt(3, KeyEvent.VK_P)</code>.
+     * <p>Note that it is the programmer's responsibility to ensure
+     * that each tab has a unique mnemonic or unpredictable results may
+     * occur.
+     *
+     * @since 1.4
+     * @param tabIndex the index of the tab that the mnemonic refers to
+     * @param mnemonicIndex index into the <code>String</code> to underline
+     * @exception IndexOutOfBoundsException if <code>tabIndex</code> is
+     *            out of range ({@code tabIndex < 0 || tabIndex >= tab
+     *            count})
+     * @exception IllegalArgumentException will be thrown if
+     *            <code>mnemonicIndex</code> is &gt;= length of the tab
+     *            title , or &lt; -1
+     * @see #setMnemonicAt(int,int)
+     * @see #getDisplayedMnemonicIndexAt(int)
+     */
+    public void setDisplayedMnemonicIndexAt(int tabIndex, int mnemonicIndex) {
+        checkIndex(tabIndex);
+
+        Page page = pages.get(tabIndex);
+
+        page.setDisplayedMnemonicIndex(mnemonicIndex);
+    }
+
+    /**
+     * Sets the keyboard mnemonic for accessing the specified tab.
+     * The mnemonic is the key which when combined with the look and feel's
+     * mouseless modifier (usually Alt) will activate the specified
+     * tab.
+     * <p>
+     * A mnemonic must correspond to a single key on the keyboard
+     * and should be specified using one of the <code>VK_XXX</code>
+     * keycodes defined in <code>java.awt.event.KeyEvent</code>
+     * or one of the extended keycodes obtained through
+     * <code>java.awt.event.KeyEvent.getExtendedKeyCodeForChar</code>.
+     * Mnemonics are case-insensitive, therefore a key event
+     * with the corresponding keycode would cause the button to be
+     * activated whether or not the Shift modifier was pressed.
+     * <p>
+     * This will update the displayed mnemonic property for the specified
+     * tab.
+     *
+     * @since 1.4
+     * @param tabIndex the index of the tab that the mnemonic refers to
+     * @param mnemonic the key code which represents the mnemonic
+     * @exception IndexOutOfBoundsException if <code>tabIndex</code> is out
+     *            of range ({@code tabIndex < 0 || tabIndex >= tab count})
+     * @see #getMnemonicAt(int)
+     * @see #setDisplayedMnemonicIndexAt(int,int)
+     */
+    public void setMnemonicAt(int tabIndex, int mnemonic) {
+        checkIndex(tabIndex);
+
+        Page page = pages.get(tabIndex);
+        page.setMnemonic(mnemonic);
+
+        firePropertyChange("mnemonicAt", null, null);
+    }
+
+// end of Page setters
+
+    /**
+     * Returns the first tab index with a given <code>title</code>,  or
+     * -1 if no tab has this title.
+     *
+     * @param title the title for the tab
+     * @return the first tab index which matches <code>title</code>, or
+     *          -1 if no tab has this title
+     */
+    public int indexOfTab(String title) {
+        for(int i = 0; i < getTabCount(); i++) {
+            if (getTitleAt(i).equals(title == null? "" : title)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Returns the first tab index with a given <code>icon</code>,
+     * or -1 if no tab has this icon.
+     *
+     * @param icon the icon for the tab
+     * @return the first tab index which matches <code>icon</code>,
+     *          or -1 if no tab has this icon
+     */
+    public int indexOfTab(Icon icon) {
+        for(int i = 0; i < getTabCount(); i++) {
+            Icon tabIcon = getIconAt(i);
+            if ((tabIcon != null && tabIcon.equals(icon)) ||
+                (tabIcon == null && tabIcon == icon)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Returns the index of the tab for the specified component.
+     * Returns -1 if there is no tab for this component.
+     *
+     * @param component the component for the tab
+     * @return the first tab which matches this component, or -1
+     *          if there is no tab for this component
+     */
+    public int indexOfComponent(Component component) {
+        for(int i = 0; i < getTabCount(); i++) {
+            Component c = getComponentAt(i);
+            if ((c != null && c.equals(component)) ||
+                (c == null && c == component)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Returns the tab index corresponding to the tab whose bounds
+     * intersect the specified location.  Returns -1 if no tab
+     * intersects the location.
+     *
+     * @param x the x location relative to this tabbedpane
+     * @param y the y location relative to this tabbedpane
+     * @return the tab index which intersects the location, or
+     *         -1 if no tab intersects the location
+     * @since 1.4
+     */
+    public int indexAtLocation(int x, int y) {
+        if (ui != null) {
+            return ((TabbedPaneUI)ui).tabForCoordinate(this, x, y);
+        }
+        return -1;
+    }
+
+
+    /**
+     * Returns the tooltip text for the component determined by the
+     * mouse event location.
+     *
+     * @param event  the <code>MouseEvent</code> that tells where the
+     *          cursor is lingering
+     * @return the <code>String</code> containing the tooltip text
+     */
+    public String getToolTipText(MouseEvent event) {
+        if (ui != null) {
+            int index = ((TabbedPaneUI)ui).tabForCoordinate(this, event.getX(), event.getY());
+
+            if (index != -1) {
+                return pages.get(index).tip;
+            }
+        }
         return super.getToolTipText(event);
     }
-    // An unset per-tab color falls back to the pane's, as the JDK's Page does.
-    public Color getForegroundAt(int index) { Color c=pages.get(index).foreground;return c!=null?c:getForeground(); }
-    public void setForegroundAt(int index, Color value) { pages.get(index).foreground=value;repaint(); }
-    public Color getBackgroundAt(int index) { Color c=pages.get(index).background;return c!=null?c:getBackground(); }
-    public void setBackgroundAt(int index, Color value) { pages.get(index).background=value;repaint(); }
-    public boolean isEnabledAt(int index) { return pages.get(index).enabled; }
-    public void setEnabledAt(int index, boolean enabled) { pages.get(index).enabled=enabled;repaint(); }
-    public Component getComponentAt(int index) { return tabs.get(index); }
-    public void setComponentAt(int index, Component c) { Component old=tabs.set(index,c);removeChild(old);if(c!=null){super.add(c);c.setVisible(index==selectedIndex);}revalidate();repaint(); }
-    public int getMnemonicAt(int tabIndex) { return pages.get(tabIndex).mnemonic; }
-    public void setMnemonicAt(int tabIndex, int mnemonic) { checkIndex(tabIndex);Page page=pages.get(tabIndex);page.mnemonic=mnemonic;page.displayedMnemonic=displayedMnemonicIndex(titles.get(tabIndex),mnemonic);repaint(); }
-    public int getDisplayedMnemonicIndexAt(int tabIndex) { return pages.get(tabIndex).displayedMnemonic; }
-    public void setDisplayedMnemonicIndexAt(int tabIndex, int mnemonicIndex) { if(mnemonicIndex < -1 || mnemonicIndex>=titles.get(tabIndex).length())throw new IllegalArgumentException("mnemonic index");pages.get(tabIndex).displayedMnemonic=mnemonicIndex; }
-    private boolean verticalTabs(){return tabPlacement==LEFT||tabPlacement==RIGHT;}
-    private int tabAxisLength(){return Math.max(0,(verticalTabs()?getHeight():getWidth())-trailingExtent());}
-    private boolean hasOverflow(){return tabs.size()*TAB_SLOT_PX>tabAxisLength();}
-    private int visibleTabCount(){return Math.max(0,tabAxisLength()-(hasOverflow()?2*OVERFLOW_CONTROL_SIZE:0))/TAB_SLOT_PX;}
-    private void clampTabOffset(){firstVisibleTab=Math.max(0,Math.min(firstVisibleTab,Math.max(0,tabs.size()-visibleTabCount())));}
-    private boolean inStrip(int x,int y){return x>=stripX()&&y>=stripY()&&(verticalTabs()?x<stripX()+STRIP_THICKNESS&&y<tabAxisLength():y<stripY()+STRIP_THICKNESS&&x<tabAxisLength());}
-    private int overflowDirection(int x,int y){
-        if(!hasOverflow()||!inStrip(x,y))return 0;
-        int axis=verticalTabs()?y:x,start=Math.max(0,tabAxisLength()-2*OVERFLOW_CONTROL_SIZE);
-        return axis<start?0:axis<start+OVERFLOW_CONTROL_SIZE?-1:1;
+
+    private void checkIndex(int index) {
+        if (index < 0 || index >= pages.size()) {
+            throw new IndexOutOfBoundsException("Index: "+index+", Tab count: "+pages.size());
+        }
     }
-    private void scrollTabs(int amount){firstVisibleTab+=amount;clampTabOffset();doLayout();repaint();}
-    /** Tabs scrolled out of the strip report an empty rectangle; a bad index throws, as on the JDK. */
-    public java.awt.Rectangle getBoundsAt(int index) {
-        checkIndex(index);
-        javax.swing.plaf.TabbedPaneUI delegate=geometryDelegate();if(delegate!=null)return delegate.getTabBounds(this,index);
-        int slot=index-firstVisibleTab;
-        if(slot<0||slot>=visibleTabCount())return new java.awt.Rectangle();
-        return verticalTabs()?new java.awt.Rectangle(stripX(),slot*TAB_SLOT_PX,STRIP_THICKNESS,TAB_SLOT_PX):new java.awt.Rectangle(slot*TAB_SLOT_PX,stripY(),TAB_SLOT_PX,STRIP_THICKNESS);
+
+
+    /**
+     * See <code>readObject</code> and <code>writeObject</code> in
+     * <code>JComponent</code> for more
+     * information about serialization in Swing.
+     */
+    private void writeObject(ObjectOutputStream s) throws IOException {
+        s.defaultWriteObject();
+        if (getUIClassID().equals(uiClassID)) {
+            byte count = JComponent.getWriteObjCounter(this);
+            JComponent.setWriteObjCounter(this, --count);
+            if (count == 0 && ui != null) {
+                ui.installUI(this);
+            }
+        }
     }
-    public int indexOfTab(String title) { return titles.indexOf(title); }
-    public int indexOfTab(Icon icon) { return icons.indexOf(icon); }
-    public int indexOfComponent(Component c) { return tabs.indexOf(c); }
-    public int indexAtLocation(int x,int y) {
-        javax.swing.plaf.TabbedPaneUI delegate=geometryDelegate();if(delegate!=null)return delegate.tabForCoordinate(this,x,y);
-        if(!inStrip(x,y)||overflowDirection(x,y)!=0)return -1;
-        int slot=(verticalTabs()?y:x)/TAB_SLOT_PX;
-        int index=firstVisibleTab+slot;
-        return slot<visibleTabCount()&&index<tabs.size()?index:-1;
+
+    /**
+     * See <code>readObject</code> and <code>writeObject</code> in
+     * <code>JComponent</code> for more
+     * information about serialization in Swing.
+     */
+    @SuppressWarnings("unchecked")
+    private void readObject(ObjectInputStream s)
+        throws IOException, ClassNotFoundException
+    {
+        ObjectInputStream.GetField f = s.readFields();
+
+        int newTabPlacement = f.get("tabPlacement", TOP);
+        checkTabPlacement(newTabPlacement);
+        tabPlacement = newTabPlacement;
+        int newTabLayoutPolicy = f.get("tabLayoutPolicy", 0);
+        checkTabLayoutPolicy(newTabLayoutPolicy);
+        tabLayoutPolicy = newTabLayoutPolicy;
+        model = (SingleSelectionModel) f.get("model", null);
+        haveRegistered = f.get("haveRegistered", false);
+        changeListener = (ChangeListener) f.get("changeListener", null);
+        pages = (java.util.List<JTabbedPane.Page>) f.get("pages", null);
+        visComp = (Component) f.get("visComp", null);
+
+        if ((ui != null) && (getUIClassID().equals(uiClassID))) {
+            ui.installUI(this);
+        }
+        // If ToolTipText != null, then the tooltip has already been
+        // registered by JComponent.readObject()
+        if (getToolTipText() == null && haveRegistered) {
+            ToolTipManager.sharedInstance().registerComponent(this);
+        }
     }
-    public Component getTabComponentAt(int index) { return pages.get(index).tabComponent; }
-    public void setTabComponentAt(int index, Component component) { Page page=pages.get(index);removeChild(page.tabComponent);page.tabComponent=component;if(component!=null)super.add(component);revalidate();repaint(); }
-    public int indexOfTabComponent(Component component) { for(int i=0;i<pages.size();i++)if(pages.get(i).tabComponent==component)return i;return -1; }
-    private final java.util.List<javax.swing.event.ChangeListener> changeListeners = new java.util.ArrayList<>();
-    public void addChangeListener(ChangeListener l) { if (l != null) changeListeners.add(l); }
-    public void removeChangeListener(ChangeListener l) { changeListeners.remove(l); }
+
+
+    /**
+     * Returns a string representation of this <code>JTabbedPane</code>.
+     * This method
+     * is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
+     *
+     * @return  a string representation of this JTabbedPane.
+     */
+    protected String paramString() {
+        String tabPlacementString;
+        if (tabPlacement == TOP) {
+            tabPlacementString = "TOP";
+        } else if (tabPlacement == BOTTOM) {
+            tabPlacementString = "BOTTOM";
+        } else if (tabPlacement == LEFT) {
+            tabPlacementString = "LEFT";
+        } else if (tabPlacement == RIGHT) {
+            tabPlacementString = "RIGHT";
+        } else tabPlacementString = "";
+        String haveRegisteredString = (haveRegistered ?
+                                       "true" : "false");
+
+        return super.paramString() +
+        ",haveRegistered=" + haveRegisteredString +
+        ",tabPlacement=" + tabPlacementString;
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+    /**
+     * Gets the AccessibleContext associated with this JTabbedPane.
+     * For tabbed panes, the AccessibleContext takes the form of an
+     * AccessibleJTabbedPane.
+     * A new AccessibleJTabbedPane instance is created if necessary.
+     *
+     * @return an AccessibleJTabbedPane that serves as the
+     *         AccessibleContext of this JTabbedPane
+     */
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleJTabbedPane();
+
+            // initialize AccessibleContext for the existing pages
+            int count = getTabCount();
+            for (int i = 0; i < count; i++) {
+                pages.get(i).initAccessibleContext();
+            }
+        }
+        return accessibleContext;
+    }
+
+    /**
+     * This class implements accessibility support for the
+     * <code>JTabbedPane</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to tabbed pane user-interface
+     * elements.
+     * <p>
+     * <strong>Warning:</strong>
+     * Serialized objects of this class will not be compatible with
+     * future Swing releases. The current serialization support is
+     * appropriate for short term storage or RMI between applications running
+     * the same version of Swing.  As of 1.4, support for long term storage
+     * of all JavaBeans
+     * has been added to the <code>java.beans</code> package.
+     * Please see {@link java.beans.XMLEncoder}.
+     */
+    @SuppressWarnings("serial") // Same-version serialization only
+    protected class AccessibleJTabbedPane extends AccessibleJComponent
+        implements AccessibleSelection, ChangeListener {
+
+        /**
+         * Returns the accessible name of this object, or {@code null} if
+         * there is no accessible name.
+         *
+         * @return the accessible name of this object, or {@code null}.
+         * @since 1.6
+         */
+        public String getAccessibleName() {
+            if (accessibleName != null) {
+                return accessibleName;
+            }
+
+            String cp = (String)getClientProperty(AccessibleContext.ACCESSIBLE_NAME_PROPERTY);
+
+            if (cp != null) {
+                return cp;
+            }
+
+            int index = getSelectedIndex();
+
+            if (index >= 0) {
+                return pages.get(index).getAccessibleName();
+            }
+
+            return super.getAccessibleName();
+        }
+
+        /**
+         *  Constructs an AccessibleJTabbedPane
+         */
+        public AccessibleJTabbedPane() {
+            super();
+            JTabbedPane.this.model.addChangeListener(this);
+        }
+
+        public void stateChanged(ChangeEvent e) {
+            Object o = e.getSource();
+            firePropertyChange(AccessibleContext.ACCESSIBLE_SELECTION_PROPERTY,
+                               null, o);
+        }
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of
+         *          the object
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.PAGE_TAB_LIST;
+        }
+
+        /**
+         * Returns the number of accessible children in the object.
+         *
+         * @return the number of accessible children in the object.
+         */
+        public int getAccessibleChildrenCount() {
+            return getTabCount();
+        }
+
+        /**
+         * Return the specified Accessible child of the object.
+         *
+         * @param i zero-based index of child
+         * @return the Accessible child of the object
+         * @exception IllegalArgumentException if index is out of bounds
+         */
+        public Accessible getAccessibleChild(int i) {
+            if (i < 0 || i >= getTabCount()) {
+                return null;
+            }
+            return pages.get(i);
+        }
+
+        /**
+         * Gets the <code>AccessibleSelection</code> associated with
+         * this object.  In the implementation of the Java
+         * Accessibility API for this class,
+         * returns this object, which is responsible for implementing the
+         * <code>AccessibleSelection</code> interface on behalf of itself.
+         *
+         * @return this object
+         */
+        public AccessibleSelection getAccessibleSelection() {
+           return this;
+        }
+
+        /**
+         * Returns the <code>Accessible</code> child contained at
+         * the local coordinate <code>Point</code>, if one exists.
+         * Otherwise returns the currently selected tab.
+         *
+         * @return the <code>Accessible</code> at the specified
+         *    location, if it exists
+         */
+        public Accessible getAccessibleAt(Point p) {
+            int tab = ((TabbedPaneUI) ui).tabForCoordinate(JTabbedPane.this,
+                                                           p.x, p.y);
+            if (tab == -1) {
+                tab = getSelectedIndex();
+            }
+            return getAccessibleChild(tab);
+        }
+
+        public int getAccessibleSelectionCount() {
+            return 1;
+        }
+
+        public Accessible getAccessibleSelection(int i) {
+            int index = getSelectedIndex();
+            if (index == -1) {
+                return null;
+            }
+            return pages.get(index);
+        }
+
+        public boolean isAccessibleChildSelected(int i) {
+            return (i == getSelectedIndex());
+        }
+
+        public void addAccessibleSelection(int i) {
+           setSelectedIndex(i);
+        }
+
+        public void removeAccessibleSelection(int i) {
+           // can't do
+        }
+
+        public void clearAccessibleSelection() {
+           // can't do
+        }
+
+        public void selectAllAccessibleSelection() {
+           // can't do
+        }
+    }
+
+    private class Page extends AccessibleContext
+        implements Serializable, Accessible, AccessibleComponent, AccessibleValue {
+        String title;
+        Color background;
+        Color foreground;
+        Icon icon;
+        Icon disabledIcon;
+        JTabbedPane parent;
+        Component component;
+        String tip;
+        boolean enabled = true;
+        boolean needsUIUpdate;
+        int mnemonic = -1;
+        int mnemonicIndex = -1;
+        Component tabComponent;
+
+        Page(JTabbedPane parent,
+             String title, Icon icon, Icon disabledIcon, Component component, String tip) {
+            this.title = title;
+            this.icon = icon;
+            this.disabledIcon = disabledIcon;
+            this.parent = parent;
+            this.setAccessibleParent(parent);
+            this.component = component;
+            this.tip = tip;
+
+            initAccessibleContext();
+        }
+
+        /*
+         * initializes the AccessibleContext for the page
+         */
+        void initAccessibleContext() {
+            if (JTabbedPane.this.accessibleContext != null &&
+                component instanceof Accessible) {
+                /*
+                 * Do initialization if the AccessibleJTabbedPane
+                 * has been instantiated. We do not want to load
+                 * Accessibility classes unnecessarily.
+                 */
+                AccessibleContext ac;
+                ac = component.getAccessibleContext();
+                if (ac != null) {
+                    ac.setAccessibleParent(this);
+                }
+            }
+        }
+
+        void setMnemonic(int mnemonic) {
+            this.mnemonic = mnemonic;
+            updateDisplayedMnemonicIndex();
+        }
+
+        int getMnemonic() {
+            return mnemonic;
+        }
+
+        /*
+         * Sets the page displayed mnemonic index
+         */
+        void setDisplayedMnemonicIndex(int mnemonicIndex) {
+            if (this.mnemonicIndex != mnemonicIndex) {
+                String t = getTitle();
+                if (mnemonicIndex != -1 && (t == null ||
+                        mnemonicIndex < 0 ||
+                        mnemonicIndex >= t.length())) {
+                    throw new IllegalArgumentException(
+                                "Invalid mnemonic index: " + mnemonicIndex);
+                }
+                this.mnemonicIndex = mnemonicIndex;
+                JTabbedPane.this.firePropertyChange("displayedMnemonicIndexAt",
+                                                    null, null);
+            }
+        }
+
+        /*
+         * Returns the page displayed mnemonic index
+         */
+        int getDisplayedMnemonicIndex() {
+            return this.mnemonicIndex;
+        }
+
+        void updateDisplayedMnemonicIndex() {
+            setDisplayedMnemonicIndex(
+                SwingUtilities.findDisplayedMnemonicIndex(getTitle(), mnemonic));
+        }
+
+        /////////////////
+        // Accessibility support
+        ////////////////
+
+        public AccessibleContext getAccessibleContext() {
+            return this;
+        }
+
+        // AccessibleContext methods
+
+        public String getAccessibleName() {
+            if (accessibleName != null) {
+                return accessibleName;
+            } else {
+                return getTitle();
+            }
+        }
+
+        public String getAccessibleDescription() {
+            if (accessibleDescription != null) {
+                return accessibleDescription;
+            } else if (tip != null) {
+                return tip;
+            }
+            return null;
+        }
+
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.PAGE_TAB;
+        }
+
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states;
+            states = parent.getAccessibleContext().getAccessibleStateSet();
+            states.add(AccessibleState.SELECTABLE);
+            if (getPageIndex() == parent.getSelectedIndex()) {
+                states.add(AccessibleState.SELECTED);
+            }
+            return states;
+        }
+
+        @Override
+        public AccessibleValue getAccessibleValue() {
+            return this;
+        }
+
+        @Override
+        public Number getCurrentAccessibleValue() {
+            return (getPageIndex() == parent.getSelectedIndex() ?
+                    Integer.valueOf(1) : Integer.valueOf(0));
+        }
+
+        @Override
+        public boolean setCurrentAccessibleValue(Number n) {
+            if (getPageIndex() != parent.getSelectedIndex()) {
+                if (n.intValue() != 0) {
+                    // Set current page selected
+                    parent.setSelectedIndex(getPageIndex());
+                }
+            } else {
+                if (n.intValue() == 0) {
+                    // Can not "deselect" because what page should i select instead?
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public Number getMinimumAccessibleValue() {
+            return Integer.valueOf(0);
+        }
+
+        @Override
+        public Number getMaximumAccessibleValue() {
+            return Integer.valueOf(1);
+        }
+
+        public int getAccessibleIndexInParent() {
+            return getPageIndex();
+        }
+
+        public int getAccessibleChildrenCount() {
+            if (component instanceof Accessible) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+
+        public Accessible getAccessibleChild(int i) {
+            if (component instanceof Accessible) {
+                return (Accessible) component;
+            } else {
+                return null;
+            }
+        }
+
+        public Locale getLocale() {
+            return parent.getLocale();
+        }
+
+        public AccessibleComponent getAccessibleComponent() {
+            return this;
+        }
+
+
+        // AccessibleComponent methods
+
+        public Color getBackground() {
+            return background != null? background : parent.getBackground();
+        }
+
+        public void setBackground(Color c) {
+            background = c;
+        }
+
+        public Color getForeground() {
+            return foreground != null? foreground : parent.getForeground();
+        }
+
+        public void setForeground(Color c) {
+            foreground = c;
+        }
+
+        public Cursor getCursor() {
+            return parent.getCursor();
+        }
+
+        public void setCursor(Cursor c) {
+            parent.setCursor(c);
+        }
+
+        public Font getFont() {
+            return parent.getFont();
+        }
+
+        public void setFont(Font f) {
+            parent.setFont(f);
+        }
+
+        public FontMetrics getFontMetrics(Font f) {
+            return parent.getFontMetrics(f);
+        }
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean b) {
+            enabled = b;
+        }
+
+        public boolean isVisible() {
+            return parent.isVisible();
+        }
+
+        public void setVisible(boolean b) {
+            parent.setVisible(b);
+        }
+
+        public boolean isShowing() {
+            return parent.isShowing();
+        }
+
+        public boolean contains(Point p) {
+            Rectangle r = getBounds();
+            return r.contains(p);
+        }
+
+        public Point getLocationOnScreen() {
+             Point parentLocation;
+             try {
+                 parentLocation = parent.getLocationOnScreen();
+             } catch (IllegalComponentStateException icse) {
+                 return null;
+             }
+             Point componentLocation = getLocation();
+             if (parentLocation == null || componentLocation == null) {
+                 return null;
+             }
+             componentLocation.translate(parentLocation.x, parentLocation.y);
+             return componentLocation;
+        }
+
+        public Point getLocation() {
+             Rectangle r = getBounds();
+             return r == null ? null : new Point(r.x, r.y);
+        }
+
+        public void setLocation(Point p) {
+            // do nothing
+        }
+
+        public Rectangle getBounds() {
+            return parent.getUI().getTabBounds(parent, getPageIndex());
+        }
+
+        public void setBounds(Rectangle r) {
+            // do nothing
+        }
+
+        public Dimension getSize() {
+            Rectangle r = getBounds();
+            return r == null ? null : new Dimension(r.width, r.height);
+        }
+
+        public void setSize(Dimension d) {
+            // do nothing
+        }
+
+        public Accessible getAccessibleAt(Point p) {
+            if (component instanceof Accessible) {
+                return (Accessible) component;
+            } else {
+                return null;
+            }
+        }
+
+        public boolean isFocusTraversable() {
+            return false;
+        }
+
+        public void requestFocus() {
+            // do nothing
+        }
+
+        public void addFocusListener(FocusListener l) {
+            // do nothing
+        }
+
+        public void removeFocusListener(FocusListener l) {
+            // do nothing
+        }
+
+        // TIGER - 4732339
+        /**
+         * Returns an AccessibleIcon
+         *
+         * @return the enabled icon if one exists and the page
+         * is enabled. Otherwise, returns the disabled icon if
+         * one exists and the page is disabled.  Otherwise, null
+         * is returned.
+         */
+        public AccessibleIcon[] getAccessibleIcon() {
+            AccessibleIcon accessibleIcon = null;
+            if (enabled && icon instanceof ImageIcon) {
+                AccessibleContext ac =
+                    ((ImageIcon)icon).getAccessibleContext();
+                accessibleIcon = (AccessibleIcon)ac;
+            } else if (!enabled && disabledIcon instanceof ImageIcon) {
+                AccessibleContext ac =
+                    ((ImageIcon)disabledIcon).getAccessibleContext();
+                accessibleIcon = (AccessibleIcon)ac;
+            }
+            if (accessibleIcon != null) {
+                AccessibleIcon [] returnIcons = new AccessibleIcon[1];
+                returnIcons[0] = accessibleIcon;
+                return returnIcons;
+            } else {
+                return null;
+            }
+        }
+
+        private String getTitle() {
+            return getTitleAt(getPageIndex());
+        }
+
+        /*
+         * getPageIndex() has three valid scenarios:
+         * - null component and null tabComponent: use indexOfcomponent
+         * - non-null component: use indexOfComponent
+         * - null component and non-null tabComponent: use indexOfTabComponent
+         *
+         * Note: It's valid to have have a titled tab with a null component, e.g.
+         *   myPane.add("my title", null);
+         * but it's only useful to have one of those because indexOfComponent(null)
+         * will find the first one.
+         *
+         * Note: indexofTab(title) is not useful because there are cases, due to
+         * subclassing, where Page.title is not set and title is managed in a subclass
+         * and fetched with an overridden JTabbedPane.getTitleAt(index).
+         */
+        private int getPageIndex() {
+            int index;
+            if (component != null || (component == null && tabComponent == null)) {
+                index = parent.indexOfComponent(component);
+            } else {
+                // component is null, tabComponent is non-null
+                index = parent.indexOfTabComponent(tabComponent);
+            }
+            return index;
+        }
+
+    }
+
+    /**
+    * Sets the component that is responsible for rendering the
+    * title for the specified tab.  A null value means
+    * <code>JTabbedPane</code> will render the title and/or icon for
+    * the specified tab.  A non-null value means the component will
+    * render the title and <code>JTabbedPane</code> will not render
+    * the title and/or icon.
+    * <p>
+    * Note: The component must not be one that the developer has
+    *       already added to the tabbed pane.
+    *
+    * @param index the tab index where the component should be set
+    * @param component the component to render the title for the
+    *                  specified tab
+    * @exception IndexOutOfBoundsException if index is out of range
+    *            {@code (index < 0 || index >= tab count)}
+    * @exception IllegalArgumentException if component has already been
+    *            added to this <code>JTabbedPane</code>
+    *
+    * @see #getTabComponentAt
+    * @since 1.6
+    */
+    public void setTabComponentAt(int index, Component component) {
+        if (component != null && indexOfComponent(component) != -1) {
+            throw new IllegalArgumentException("Component is already added to this JTabbedPane");
+        }
+        Component oldValue = getTabComponentAt(index);
+        if (component != oldValue) {
+            int tabComponentIndex = indexOfTabComponent(component);
+            if (tabComponentIndex != -1) {
+                setTabComponentAt(tabComponentIndex, null);
+            }
+            pages.get(index).tabComponent = component;
+            firePropertyChange("indexForTabComponent", -1, index);
+        }
+    }
+
+    /**
+     * Returns the tab component at <code>index</code>.
+     *
+     * @param index  the index of the item being queried
+     * @return the tab component at <code>index</code>
+     * @exception IndexOutOfBoundsException if index is out of range
+     *            {@code (index < 0 || index >= tab count)}
+     *
+     * @see #setTabComponentAt
+     * @since 1.6
+     */
+    public Component getTabComponentAt(int index) {
+        return pages.get(index).tabComponent;
+    }
+
+    /**
+     * Returns the index of the tab for the specified tab component.
+     * Returns -1 if there is no tab for this tab component.
+     *
+     * @param tabComponent the tab component for the tab
+     * @return the first tab which matches this tab component, or -1
+     *          if there is no tab for this tab component
+     * @see #setTabComponentAt
+     * @see #getTabComponentAt
+     * @since 1.6
+     */
+     public int indexOfTabComponent(Component tabComponent) {
+        for(int i = 0; i < getTabCount(); i++) {
+            Component c = getTabComponentAt(i);
+            if (c == tabComponent) {
+                return i;
+            }
+        }
+        return -1;
+    }
 }

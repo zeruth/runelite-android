@@ -16,7 +16,9 @@ if [ ! -f "${GLSLANG_ARCHIVE}" ] || [ ! -d "${GLSLANG_DIR}" ] || ! echo "${GLSLA
 fi
 
 export ORG_GRADLE_PROJECT_glslangPath="$GLSLANG_DIR/bin/glslangValidator"
-python3 tools-src/run-awt-contracts.py
+# The contracts compare android-awt with the JDK they run on. JDK 21 is their reference: 17 lacks some
+# of the later behaviour that the port follows. The runner image sets this variable.
+python3 tools-src/run-awt-contracts.py --jobs 4 --java-home "${JAVA_HOME_21_X64:?the AWT contracts need a JDK 21}"
 ./gradlew --build-cache ':android-awt:awtSurfaceCheck'
 ./gradlew --build-cache ':android:verifyReleasePluginApi'
 

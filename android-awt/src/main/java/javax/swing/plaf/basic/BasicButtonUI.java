@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2008, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,32 +22,26 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package javax.swing.plaf.basic;
 
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.FontMetrics;
-import java.awt.Graphics;
-import java.awt.Insets;
-import java.awt.Rectangle;
-import javax.swing.AbstractButton;
-import javax.swing.ButtonModel;
-import javax.swing.Icon;
-import javax.swing.JComponent;
-import javax.swing.LookAndFeel;
-import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
+import sun.swing.SwingUtilities2;
+import sun.awt.AppContext;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.io.Serializable;
+import javax.swing.*;
+import javax.swing.border.*;
+import java.awt.*;
+import java.awt.event.*;
 import javax.swing.plaf.ButtonUI;
-import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.UIResource;
+import javax.swing.plaf.ComponentUI;
+import javax.swing.text.View;
 
 /**
  * BasicButton implementation
- * <p>
- * Ported from OpenJDK 8u. The shadow has no {@code BasicHTML} View, so html button
- * text is laid out and drawn as its plain string; everything else (layout, pressed
- * icon and text shift, disabled etched text, mnemonic underline, sizing) is the JDK's.
  *
  * @author Jeff Dinkins
  */
@@ -66,21 +60,19 @@ public class BasicButtonUI extends ButtonUI{
 
     private final static String propertyPrefix = "Button" + ".";
 
-    // The JDK keeps the shared instance per AppContext; the shadow has one context.
-    private static final BasicButtonUI buttonUI = new BasicButtonUI();
-
-    // These rectangles/insets are allocated once for all
-    // ButtonUI.paint() calls.  Re-using rectangles rather than
-    // allocating them in each paint call substantially reduced the time
-    // it took paint to run.  Obviously, this method can't be re-entered.
-    private static Rectangle viewRect = new Rectangle();
-    private static Rectangle textRect = new Rectangle();
-    private static Rectangle iconRect = new Rectangle();
+    private static final Object BASIC_BUTTON_UI_KEY = new Object();
 
     // ********************************
     //          Create PLAF
     // ********************************
     public static ComponentUI createUI(JComponent c) {
+        AppContext appContext = AppContext.getAppContext();
+        BasicButtonUI buttonUI =
+                (BasicButtonUI) appContext.get(BASIC_BUTTON_UI_KEY);
+        if (buttonUI == null) {
+            buttonUI = new BasicButtonUI();
+            appContext.put(BASIC_BUTTON_UI_KEY, buttonUI);
+        }
         return buttonUI;
     }
 
@@ -96,6 +88,7 @@ public class BasicButtonUI extends ButtonUI{
         installDefaults((AbstractButton) c);
         installListeners((AbstractButton) c);
         installKeyboardActions((AbstractButton) c);
+        BasicHTML.updateRenderer(c, ((AbstractButton) c).getText());
     }
 
     protected void installDefaults(AbstractButton b) {
@@ -127,12 +120,11 @@ public class BasicButtonUI extends ButtonUI{
         LookAndFeel.installProperty(b, "iconTextGap", Integer.valueOf(4));
     }
 
-    // As 8u, except that the listener is not added as a mouse listener: the Android host
-    // delivers a tap as press/release and then doClick(), so arming the model from the
-    // mouse here would fire every button's action twice.
     protected void installListeners(AbstractButton b) {
         BasicButtonListener listener = createButtonListener(b);
         if(listener != null) {
+            // Android: not added as a mouse listener. The panel host turns a tap into doClick(), so the
+            // listener arming and releasing the model for the same tap would fire the action twice.
             b.addFocusListener(listener);
             b.addPropertyChangeListener(listener);
             b.addChangeListener(listener);
@@ -155,6 +147,7 @@ public class BasicButtonUI extends ButtonUI{
         uninstallKeyboardActions((AbstractButton) c);
         uninstallListeners((AbstractButton) c);
         uninstallDefaults((AbstractButton) c);
+        BasicHTML.updateRenderer(c, "");
     }
 
     protected void uninstallKeyboardActions(AbstractButton b) {
@@ -188,6 +181,15 @@ public class BasicButtonUI extends ButtonUI{
         return defaultTextIconGap;
     }
 
+    /* These rectangles/insets are allocated once for all
+     * ButtonUI.paint() calls.  Re-using rectangles rather than
+     * allocating them in each paint call substantially reduced the time
+     * it took paint to run.  Obviously, this method can't be re-entered.
+     */
+    private static Rectangle viewRect = new Rectangle();
+    private static Rectangle textRect = new Rectangle();
+    private static Rectangle iconRect = new Rectangle();
+
     // ********************************
     //          Paint Methods
     // ********************************
@@ -197,8 +199,8 @@ public class BasicButtonUI extends ButtonUI{
         AbstractButton b = (AbstractButton) c;
         ButtonModel model = b.getModel();
 
-        String text = layout(b, fontMetrics(b, g),
-                               b.getWidth(), b.getHeight());
+        String text = layout(b, SwingUtilities2.getFontMetrics(b, g),
+               b.getWidth(), b.getHeight());
 
         clearTextShiftOffset();
 
@@ -213,7 +215,12 @@ public class BasicButtonUI extends ButtonUI{
         }
 
         if (text != null && !text.equals("")){
-            paintText(g, b, textRect, text);
+            View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+            if (v != null) {
+                v.paint(g, textRect);
+            } else {
+                paintText(g, b, textRect, text);
+            }
         }
 
         if (b.isFocusPainted() && b.hasFocus()) {
@@ -292,24 +299,24 @@ public class BasicButtonUI extends ButtonUI{
     protected void paintText(Graphics g, JComponent c, Rectangle textRect, String text) {
         AbstractButton b = (AbstractButton) c;
         ButtonModel model = b.getModel();
-        FontMetrics fm = fontMetrics(c, g);
+        FontMetrics fm = SwingUtilities2.getFontMetrics(c, g);
         int mnemonicIndex = b.getDisplayedMnemonicIndex();
 
         /* Draw the Text */
         if(model.isEnabled()) {
             /*** paint the text normally */
             g.setColor(b.getForeground());
-            BasicGraphicsUtils.drawStringUnderlineCharAt(g, text, mnemonicIndex,
+            SwingUtilities2.drawStringUnderlineCharAt(c, g,text, mnemonicIndex,
                                           textRect.x + getTextShiftOffset(),
                                           textRect.y + fm.getAscent() + getTextShiftOffset());
         }
         else {
             /*** paint the text disabled ***/
             g.setColor(b.getBackground().brighter());
-            BasicGraphicsUtils.drawStringUnderlineCharAt(g, text, mnemonicIndex,
+            SwingUtilities2.drawStringUnderlineCharAt(c, g,text, mnemonicIndex,
                                           textRect.x, textRect.y + fm.getAscent());
             g.setColor(b.getBackground().darker());
-            BasicGraphicsUtils.drawStringUnderlineCharAt(g, text, mnemonicIndex,
+            SwingUtilities2.drawStringUnderlineCharAt(c, g,text, mnemonicIndex,
                                           textRect.x - 1, textRect.y + fm.getAscent() - 1);
         }
     }
@@ -354,7 +361,12 @@ public class BasicButtonUI extends ButtonUI{
     //          Layout Methods
     // ********************************
     public Dimension getMinimumSize(JComponent c) {
-        return getPreferredSize(c);
+        Dimension d = getPreferredSize(c);
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            d.width -= v.getPreferredSpan(View.X_AXIS) - v.getMinimumSpan(View.X_AXIS);
+        }
+        return d;
     }
 
     public Dimension getPreferredSize(JComponent c) {
@@ -363,7 +375,12 @@ public class BasicButtonUI extends ButtonUI{
     }
 
     public Dimension getMaximumSize(JComponent c) {
-        return getPreferredSize(c);
+        Dimension d = getPreferredSize(c);
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            d.width += v.getMaximumSpan(View.X_AXIS) - v.getPreferredSpan(View.X_AXIS);
+        }
+        return d;
     }
 
     /**
@@ -378,13 +395,13 @@ public class BasicButtonUI extends ButtonUI{
         super.getBaseline(c, width, height);
         AbstractButton b = (AbstractButton)c;
         String text = b.getText();
-        if (text == null || "".equals(text) || b.getFont() == null) {
+        if (text == null || "".equals(text)) {
             return -1;
         }
         FontMetrics fm = b.getFontMetrics(b.getFont());
         layout(b, fm, width, height);
-        // BasicHTML.getBaseline without an html View: the first line's ascent.
-        return textRect.y + fm.getAscent();
+        return BasicHTML.getBaseline(b, textRect.y, fm.getAscent(),
+                                     textRect.width, textRect.height);
     }
 
     /**
@@ -398,12 +415,15 @@ public class BasicButtonUI extends ButtonUI{
     public Component.BaselineResizeBehavior getBaselineResizeBehavior(
             JComponent c) {
         super.getBaselineResizeBehavior(c);
+        if (c.getClientProperty(BasicHTML.propertyKey) != null) {
+            return Component.BaselineResizeBehavior.OTHER;
+        }
         switch(((AbstractButton)c).getVerticalAlignment()) {
-        case SwingConstants.TOP:
+        case AbstractButton.TOP:
             return Component.BaselineResizeBehavior.CONSTANT_ASCENT;
-        case SwingConstants.BOTTOM:
+        case AbstractButton.BOTTOM:
             return Component.BaselineResizeBehavior.CONSTANT_DESCENT;
-        case SwingConstants.CENTER:
+        case AbstractButton.CENTER:
             return Component.BaselineResizeBehavior.CENTER_OFFSET;
         }
         return Component.BaselineResizeBehavior.OTHER;
@@ -421,21 +441,12 @@ public class BasicButtonUI extends ButtonUI{
         iconRect.x = iconRect.y = iconRect.width = iconRect.height = 0;
 
         // layout the text and icon
-        String text = b.hostDisplayText();
         return SwingUtilities.layoutCompoundLabel(
-            b, fm, text, b.getIcon(),
+            b, fm, b.getText(), b.getIcon(),
             b.getVerticalAlignment(), b.getHorizontalAlignment(),
             b.getVerticalTextPosition(), b.getHorizontalTextPosition(),
             viewRect, iconRect, textRect,
-            text == null ? 0 : b.getIconTextGap());
-    }
-
-    /**
-     * {@code SwingUtilities2.getFontMetrics(c, g)}: the metrics of the component's font,
-     * or of the graphics' font for a button that has none yet.
-     */
-    private static FontMetrics fontMetrics(JComponent c, Graphics g) {
-        return c.getFont() != null ? c.getFontMetrics(c.getFont()) : g.getFontMetrics();
+            b.getText() == null ? 0 : b.getIconTextGap());
     }
 
     /**
@@ -443,9 +454,10 @@ public class BasicButtonUI extends ButtonUI{
      * could not be found.
      */
     private BasicButtonListener getButtonListener(AbstractButton b) {
-        java.awt.event.FocusListener[] listeners = b.getFocusListeners();
+        FocusListener[] listeners = b.getFocusListeners();
+
         if (listeners != null) {
-            for (java.awt.event.FocusListener listener : listeners) {
+            for (FocusListener listener : listeners) {
                 if (listener instanceof BasicButtonListener) {
                     return (BasicButtonListener) listener;
                 }
@@ -453,4 +465,5 @@ public class BasicButtonUI extends ButtonUI{
         }
         return null;
     }
+
 }

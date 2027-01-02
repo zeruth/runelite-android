@@ -24,6 +24,7 @@
  */
 package javax.swing.plaf.basic;
 
+import javax.accessibility.AccessibleContext;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Insets;
@@ -1157,5 +1158,27 @@ public class BasicComboPopup extends JPopupMenu implements ComboPopup {
                 autoScrollDown();
             }
         }
+    }
+
+    //
+    // end Autoscroll methods
+    //=================================================================
+
+
+    //===================================================================
+    // begin Utility methods
+    //
+
+    /**
+     * Gets the AccessibleContext associated with this BasicComboPopup.
+     * The AccessibleContext will have its parent set to the ComboBox.
+     *
+     * @return an AccessibleContext for the BasicComboPopup
+     * @since 1.5
+     */
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        AccessibleContext context = super.getAccessibleContext();
+        context.setAccessibleParent(comboBox);
+        return context;
     }
 }

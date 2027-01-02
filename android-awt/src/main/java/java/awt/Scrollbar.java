@@ -24,6 +24,10 @@
  */
 package java.awt;
 
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleValue;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleStateSet;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
 import java.awt.event.MouseEvent;
@@ -51,7 +55,7 @@ import net.runelite.awt.impl.ListenerChain;
  * @see         java.awt.event.AdjustmentListener
  * @since       JDK1.0
  */
-public class Scrollbar extends Component implements Adjustable {
+public class Scrollbar extends Component implements Adjustable, javax.accessibility.Accessible {
 
     /**
      * A constant that indicates a horizontal scroll bar.
@@ -578,6 +582,7 @@ public class Scrollbar extends Component implements Adjustable {
         if (l == null) {
             return;
         }
+        newEventsOnly = true;
         adjustmentListener = ListenerChain.add(adjustmentListener, l);
     }
 
@@ -803,5 +808,129 @@ public class Scrollbar extends Component implements Adjustable {
         g.setColor(face);
         g.fillRect(x, y, tw, th);
         AwtWidgets.bevel(g, face, x, y, tw, th, true);
+    }
+
+
+    /**
+     * This class implements accessibility support for the
+     * <code>Scrollbar</code> class.  It provides an implementation of
+     * the Java Accessibility API appropriate to scrollbar
+     * user-interface elements.
+     * @since 1.3
+     */
+    protected class AccessibleAWTScrollBar extends AccessibleAWTComponent
+        implements AccessibleValue
+    {
+        /*
+         * JDK 1.3 serialVersionUID
+         */
+        private static final long serialVersionUID = -344337268523697807L;
+
+        /**
+         * Get the state set of this object.
+         *
+         * @return an instance of <code>AccessibleState</code>
+         *     containing the current state of the object
+         * @see AccessibleState
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            if (getValueIsAdjusting()) {
+                states.add(AccessibleState.BUSY);
+            }
+            if (getOrientation() == VERTICAL) {
+                states.add(AccessibleState.VERTICAL);
+            } else {
+                states.add(AccessibleState.HORIZONTAL);
+            }
+            return states;
+        }
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of <code>AccessibleRole</code>
+         *     describing the role of the object
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.SCROLL_BAR;
+        }
+
+        /**
+         * Get the <code>AccessibleValue</code> associated with this
+         * object.  In the implementation of the Java Accessibility
+         * API for this class, return this object, which is
+         * responsible for implementing the
+         * <code>AccessibleValue</code> interface on behalf of itself.
+         *
+         * @return this object
+         */
+        public AccessibleValue getAccessibleValue() {
+            return this;
+        }
+
+        /**
+         * Get the accessible value of this object.
+         *
+         * @return The current value of this object.
+         */
+        public Number getCurrentAccessibleValue() {
+            return Integer.valueOf(getValue());
+        }
+
+        /**
+         * Set the value of this object as a Number.
+         *
+         * @return True if the value was set.
+         */
+        public boolean setCurrentAccessibleValue(Number n) {
+            if (n instanceof Integer) {
+                setValue(n.intValue());
+                return true;
+            } else {
+                return false;
+            }
+        }
+
+        /**
+         * Get the minimum accessible value of this object.
+         *
+         * @return The minimum value of this object.
+         */
+        public Number getMinimumAccessibleValue() {
+            return Integer.valueOf(getMinimum());
+        }
+
+        /**
+         * Get the maximum accessible value of this object.
+         *
+         * @return The maximum value of this object.
+         */
+        public Number getMaximumAccessibleValue() {
+            return Integer.valueOf(getMaximum());
+        }
+
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+    /**
+     * Gets the <code>AccessibleContext</code> associated with this
+     * <code>Scrollbar</code>. For scrollbars, the
+     * <code>AccessibleContext</code> takes the form of an
+     * <code>AccessibleAWTScrollBar</code>. A new
+     * <code>AccessibleAWTScrollBar</code> instance is created if necessary.
+     *
+     * @return an <code>AccessibleAWTScrollBar</code> that serves as the
+     *         <code>AccessibleContext</code> of this <code>ScrollBar</code>
+     * @since 1.3
+     */
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleAWTScrollBar();
+        }
+        return accessibleContext;
     }
 }

@@ -377,4 +377,9 @@ public class Statement {
         String name = type.getName();
         return name.substring(name.lastIndexOf('.') + 1);
     }
+
+    /** {@code Statement.getMethod} of the JDK: the method the arguments select, or null. */
+    static Method getMethod(Class<?> type, String name, Class<?>... args) {
+        return findMethod(type, name, args, false);
+    }
 }

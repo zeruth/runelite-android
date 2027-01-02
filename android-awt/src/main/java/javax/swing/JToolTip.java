@@ -24,6 +24,8 @@
  */
 package javax.swing;
 
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleContext;
 import java.awt.Dimension;
 import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.ToolTipUI;
@@ -47,7 +49,7 @@ import javax.swing.plaf.basic.BasicToolTipUI;
  * @author Rich Shiavi
  */
 @SuppressWarnings("serial")
-public class JToolTip extends JComponent {
+public class JToolTip extends JComponent implements javax.accessibility.Accessible {
     /**
      * @see #getUIClassID
      */
@@ -179,5 +181,72 @@ public class JToolTip extends JComponent {
 
         // The shadow Component has no paramString of its own to extend.
         return "tipText=" + tipTextString;
+    }
+
+
+    /**
+     * This class implements accessibility support for the
+     * <code>JToolTip</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to tool tip user-interface elements.
+     * <p>
+     * <strong>Warning:</strong>
+     * Serialized objects of this class will not be compatible with
+     * future Swing releases. The current serialization support is
+     * appropriate for short term storage or RMI between applications running
+     * the same version of Swing.  As of 1.4, support for long term storage
+     * of all JavaBeans&trade;
+     * has been added to the <code>java.beans</code> package.
+     * Please see {@link java.beans.XMLEncoder}.
+     */
+    @SuppressWarnings("serial")
+    protected class AccessibleJToolTip extends AccessibleJComponent {
+
+        /**
+         * Get the accessible description of this object.
+         *
+         * @return a localized String describing this object.
+         */
+        public String getAccessibleDescription() {
+            String description = accessibleDescription;
+
+            // fallback to client property
+            if (description == null) {
+                description = (String)getClientProperty(AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY);
+            }
+            if (description == null) {
+                description = getTipText();
+            }
+            return description;
+        }
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of the
+         * object
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.TOOL_TIP;
+        }
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+    /**
+     * Gets the AccessibleContext associated with this JToolTip.
+     * For tool tips, the AccessibleContext takes the form of an
+     * AccessibleJToolTip.
+     * A new AccessibleJToolTip instance is created if necessary.
+     *
+     * @return an AccessibleJToolTip that serves as the
+     *         AccessibleContext of this JToolTip
+     */
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleJToolTip();
+        }
+        return accessibleContext;
     }
 }

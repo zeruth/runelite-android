@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,34 +25,73 @@
 
 package javax.swing;
 
-import java.awt.Component;
-import java.awt.Container;
-import java.beans.PropertyVetoException;
+import java.util.List;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashSet;
-import java.util.List;
-import javax.accessibility.AccessibleContext;
-import javax.accessibility.AccessibleRole;
-import javax.swing.plaf.DesktopPaneUI;
-import javax.swing.plaf.UIResource;
+import java.util.Iterator;
+import javax.swing.plaf.*;
+import javax.accessibility.*;
 
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.DefaultFocusTraversalPolicy;
+import java.awt.FocusTraversalPolicy;
+import java.awt.Window;
+import java.io.ObjectOutputStream;
+import java.io.ObjectInputStream;
+import java.io.IOException;
+import java.beans.PropertyVetoException;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.LinkedHashSet;
 /**
  * A container used to create a multiple-document interface or a virtual desktop.
- * <code>JInternalFrame</code> objects are added to it, and its
- * <code>DesktopManager</code> carries out the look and feel's actions on them.
+ * You create <code>JInternalFrame</code> objects and add them to the
+ * <code>JDesktopPane</code>. <code>JDesktopPane</code> extends
+ * <code>JLayeredPane</code> to manage the potentially overlapping internal
+ * frames. It also maintains a reference to an instance of
+ * <code>DesktopManager</code> that is set by the UI
+ * class for the current look and feel (L&amp;F).  Note that <code>JDesktopPane</code>
+ * does not support borders.
+ * <p>
+ * This class is normally used as the parent of <code>JInternalFrames</code>
+ * to provide a pluggable <code>DesktopManager</code> object to the
+ * <code>JInternalFrames</code>. The <code>installUI</code> of the
+ * L&amp;F specific implementation is responsible for setting the
+ * <code>desktopManager</code> variable appropriately.
+ * When the parent of a <code>JInternalFrame</code> is a <code>JDesktopPane</code>,
+ * it should delegate most of its behavior to the <code>desktopManager</code>
+ * (closing, resizing, etc).
+ * <p>
+ * For further documentation and examples see
+ * <a href="https://docs.oracle.com/javase/tutorial/uiswing/components/internalframe.html">How to Use Internal Frames</a>,
+ * a section in <em>The Java Tutorial</em>.
+ * <p>
+ * <strong>Warning:</strong> Swing is not thread safe. For more
+ * information see <a
+ * href="package-summary.html#threading">Swing's Threading
+ * Policy</a>.
+ * <p>
+ * <strong>Warning:</strong>
+ * Serialized objects of this class will not be compatible with
+ * future Swing releases. The current serialization support is
+ * appropriate for short term storage or RMI between applications running
+ * the same version of Swing.  As of 1.4, support for long term storage
+ * of all JavaBeans&trade;
+ * has been added to the <code>java.beans</code> package.
+ * Please see {@link java.beans.XMLEncoder}.
  *
- * <p>No <code>DesktopPaneUI</code> delegate is ported, so the desktop installs a
- * <code>DefaultDesktopManager</code> UI resource itself, the one 8u's
- * BasicDesktopPaneUI would install.
+ * @see JInternalFrame
+ * @see JInternalFrame.JDesktopIcon
+ * @see DesktopManager
  *
  * @author David Kloba
  */
-@SuppressWarnings("serial") // Same-version serialization only
-public class JDesktopPane extends JLayeredPane
+public class JDesktopPane extends JLayeredPane implements Accessible
 {
     /**
      * @see #getUIClassID
+     * @see #readObject
      */
     private static final String uiClassID = "DesktopPaneUI";
 
@@ -61,27 +100,28 @@ public class JDesktopPane extends JLayeredPane
     private transient JInternalFrame selectedFrame = null;
 
     /**
-     * Indicates that the entire contents of the item being dragged
-     * should appear inside the desktop pane.
-     */
+      * Indicates that the entire contents of the item being dragged
+      * should appear inside the desktop pane.
+      *
+      * @see #OUTLINE_DRAG_MODE
+      * @see #setDragMode
+      */
     public static final int LIVE_DRAG_MODE = 0;
 
     /**
-     * Indicates that an outline only of the item being dragged
-     * should appear inside the desktop pane.
-     */
+      * Indicates that an outline only of the item being dragged
+      * should appear inside the desktop pane.
+      *
+      * @see #LIVE_DRAG_MODE
+      * @see #setDragMode
+      */
     public static final int OUTLINE_DRAG_MODE = 1;
 
     private int dragMode = LIVE_DRAG_MODE;
     private boolean dragModeSet = false;
-    /** The frames in selection-cycling order, rebuilt when the children change. */
     private transient List<JInternalFrame> framesCache;
-    private boolean componentOrderChanged = true;
     private boolean componentOrderCheckingEnabled = true;
-
-    /** BasicDesktopPaneUI's manager: a UI resource, so a delegate may replace it. */
-    private static class DesktopManagerResource extends DefaultDesktopManager implements UIResource {
-    }
+    private boolean componentOrderChanged = false;
 
     /**
      * Creates a new <code>JDesktopPane</code>.
@@ -89,10 +129,21 @@ public class JDesktopPane extends JLayeredPane
     public JDesktopPane() {
         setUIProperty("opaque", Boolean.TRUE);
         setFocusCycleRoot(true);
+
+        setFocusTraversalPolicy(new LayoutFocusTraversalPolicy() {
+            public Component getDefaultComponent(Container c) {
+                JInternalFrame jifArray[] = getAllFrames();
+                Component comp = null;
+                for (JInternalFrame jif : jifArray) {
+                    comp = jif.getFocusTraversalPolicy().getDefaultComponent(jif);
+                    if (comp != null) {
+                        break;
+                    }
+                }
+                return comp;
+            }
+        });
         updateUI();
-        if (desktopManager == null) {
-            setDesktopManager(new DesktopManagerResource());
-        }
     }
 
     /**
@@ -102,7 +153,7 @@ public class JDesktopPane extends JLayeredPane
      *   renders this component
      */
     public DesktopPaneUI getUI() {
-        return (DesktopPaneUI) ui;
+        return (DesktopPaneUI)ui;
     }
 
     /**
@@ -110,41 +161,50 @@ public class JDesktopPane extends JLayeredPane
      *
      * @param ui  the DesktopPaneUI L&amp;F object
      * @see UIDefaults#getUI
+     * @beaninfo
+     *        bound: true
+     *       hidden: true
+     *    attribute: visualUpdate true
+     *  description: The UI object that implements the Component's LookAndFeel.
      */
     public void setUI(DesktopPaneUI ui) {
         super.setUI(ui);
     }
 
     /**
-     * Deliberate no-op: no <code>DesktopPaneUI</code> delegate (BasicDesktopPaneUI) is
-     * ported, so a look and feel's mapping for "DesktopPaneUI" cannot load, as
-     * {@link JInternalFrame#updateUI}.
-     */
-    public void updateUI() {
-    }
-
-    /**
      * Sets the "dragging style" used by the desktop pane.
+     * You may want to change to one mode or another for
+     * performance or aesthetic reasons.
      *
      * @param dragMode the style of drag to use for items in the Desktop
+     *
      * @see #LIVE_DRAG_MODE
      * @see #OUTLINE_DRAG_MODE
+     *
+     * @beaninfo
+     *        bound: true
+     *  description: Dragging style for internal frame children.
+     *         enum: LIVE_DRAG_MODE JDesktopPane.LIVE_DRAG_MODE
+     *               OUTLINE_DRAG_MODE JDesktopPane.OUTLINE_DRAG_MODE
+     * @since 1.3
      */
     public void setDragMode(int dragMode) {
         int oldDragMode = this.dragMode;
         this.dragMode = dragMode;
         firePropertyChange("dragMode", oldDragMode, this.dragMode);
         dragModeSet = true;
-    }
+     }
 
     /**
      * Gets the current "dragging style" used by the desktop pane.
      * @return either <code>Live_DRAG_MODE</code> or
      *   <code>OUTLINE_DRAG_MODE</code>
+     * @see #setDragMode
+     * @since 1.3
      */
-    public int getDragMode() {
-        return dragMode;
-    }
+     public int getDragMode() {
+         return dragMode;
+     }
 
     /**
      * Returns the <code>DesktopManger</code> that handles
@@ -160,6 +220,11 @@ public class JDesktopPane extends JLayeredPane
      * {@code LookAndFeel}.
      *
      * @param d the <code>DesktopManager</code> to use
+     *
+     * @beaninfo
+     *        bound: true
+     *  description: Desktop manager to handle the internal frames in the
+     *               desktop pane.
      */
     public void setDesktopManager(DesktopManager d) {
         DesktopManager oldValue = desktopManager;
@@ -171,6 +236,16 @@ public class JDesktopPane extends JLayeredPane
      * Notification from the <code>UIManager</code> that the L&amp;F has changed.
      * Replaces the current UI object with the latest version from the
      * <code>UIManager</code>.
+     *
+     * @see JComponent#updateUI
+     */
+    public void updateUI() {
+        setUI((DesktopPaneUI)UIManager.getUI(this));
+    }
+
+
+    /**
+     * Returns the name of the L&amp;F class that renders this component.
      *
      * @return the string "DesktopPaneUI"
      * @see JComponent#getUIClassID
@@ -190,18 +265,18 @@ public class JDesktopPane extends JLayeredPane
         return getAllFrames(this).toArray(new JInternalFrame[0]);
     }
 
-    /** Frames and iconified frames in child order, descending into plain containers. */
     private static Collection<JInternalFrame> getAllFrames(Container parent) {
-        Collection<JInternalFrame> results = new LinkedHashSet<JInternalFrame>();
-        int count = parent.getComponentCount();
-        for (int i = 0; i < count; i++) {
+        int i, count;
+        Collection<JInternalFrame> results = new LinkedHashSet<>();
+        count = parent.getComponentCount();
+        for (i = 0; i < count; i++) {
             Component next = parent.getComponent(i);
             if (next instanceof JInternalFrame) {
                 results.add((JInternalFrame) next);
             } else if (next instanceof JInternalFrame.JDesktopIcon) {
-                JInternalFrame frame = ((JInternalFrame.JDesktopIcon) next).getInternalFrame();
-                if (frame != null) {
-                    results.add(frame);
+                JInternalFrame tmp = ((JInternalFrame.JDesktopIcon) next).getInternalFrame();
+                if (tmp != null) {
+                    results.add(tmp);
                 }
             } else if (next instanceof Container) {
                 results.addAll(getAllFrames((Container) next));
@@ -216,9 +291,11 @@ public class JDesktopPane extends JLayeredPane
       *
       * @return the currently active <code>JInternalFrame</code> or
       *   <code>null</code>
+      * @since 1.3
       */
+
     public JInternalFrame getSelectedFrame() {
-        return selectedFrame;
+      return selectedFrame;
     }
 
     /** Sets the currently active <code>JInternalFrame</code>
@@ -227,11 +304,14 @@ public class JDesktopPane extends JLayeredPane
      *  code and should not be called directly. To visually select the frame
      *  the client must call JInternalFrame.setSelected(true) to activate
      *  the frame.
+     *  @see JInternalFrame#setSelected(boolean)
      *
-     *  @param f the internal frame that's currently selected
+     * @param f the internal frame that's currently selected
+     * @since 1.3
      */
+
     public void setSelectedFrame(JInternalFrame f) {
-        selectedFrame = f;
+      selectedFrame = f;
     }
 
     /**
@@ -245,50 +325,57 @@ public class JDesktopPane extends JLayeredPane
      */
     public JInternalFrame[] getAllFramesInLayer(int layer) {
         Collection<JInternalFrame> allFrames = getAllFrames(this);
-        List<JInternalFrame> result = new ArrayList<JInternalFrame>(allFrames.size());
-        for (JInternalFrame frame : allFrames) {
-            if (frame.getLayer() == layer) {
-                result.add(frame);
+        Iterator<JInternalFrame> iterator = allFrames.iterator();
+        while (iterator.hasNext()) {
+            if (iterator.next().getLayer() != layer) {
+                iterator.remove();
             }
         }
-        return result.toArray(new JInternalFrame[0]);
+        return allFrames.toArray(new JInternalFrame[0]);
     }
 
-    /**
-     * The frames in the order selection cycles through them: highest layer
-     * first, then front to back within a layer.
-     */
     private List<JInternalFrame> getFrames() {
-        List<JInternalFrame> frames = new ArrayList<JInternalFrame>();
-        List<Integer> layers = new ArrayList<Integer>();
-        int count = getComponentCount();
-        for (int i = 0; i < count; i++) {
-            Component c = getComponent(i);
-            JInternalFrame frame;
+        Component c;
+        Set<ComponentPosition> set = new TreeSet<ComponentPosition>();
+        for (int i = 0; i < getComponentCount(); i++) {
+            c = getComponent(i);
             if (c instanceof JInternalFrame) {
-                frame = (JInternalFrame) c;
-            } else if (c instanceof JInternalFrame.JDesktopIcon) {
-                frame = ((JInternalFrame.JDesktopIcon) c).getInternalFrame();
-                if (frame == null) {
-                    continue;
-                }
-            } else {
-                continue;
+                set.add(new ComponentPosition((JInternalFrame)c, getLayer(c),
+                    i));
             }
-            if (frames.contains(frame)) {
-                continue;
+            else if (c instanceof JInternalFrame.JDesktopIcon)  {
+                c = ((JInternalFrame.JDesktopIcon)c).getInternalFrame();
+                set.add(new ComponentPosition((JInternalFrame)c, getLayer(c),
+                    i));
             }
-            int layer = getLayer(c);
-            // Children are kept highest layer first already; the stable insert keeps
-            // that order even for a child whose layer was changed behind our back.
-            int at = frames.size();
-            while (at > 0 && layers.get(at - 1).intValue() < layer) {
-                at--;
-            }
-            frames.add(at, frame);
-            layers.add(at, Integer.valueOf(layer));
+        }
+        List<JInternalFrame> frames = new ArrayList<JInternalFrame>(
+                set.size());
+        for (ComponentPosition position : set) {
+            frames.add(position.component);
         }
         return frames;
+   }
+
+    private static class ComponentPosition implements
+        Comparable<ComponentPosition> {
+        private final JInternalFrame component;
+        private final int layer;
+        private final int zOrder;
+
+        ComponentPosition(JInternalFrame component, int layer, int zOrder) {
+            this.component = component;
+            this.layer = layer;
+            this.zOrder = zOrder;
+        }
+
+        public int compareTo(ComponentPosition o) {
+            int delta = o.layer - layer;
+            if (delta == 0) {
+                return zOrder - o.zOrder;
+            }
+            return delta;
+        }
     }
 
     private JInternalFrame getNextFrame(JInternalFrame f, boolean forward) {
@@ -298,15 +385,20 @@ public class JDesktopPane extends JLayeredPane
         }
         int i = framesCache.indexOf(f);
         if (i == -1 || framesCache.size() == 1) {
-            // Not found or the only frame.
+            /* error */
             return null;
         }
         if (forward) {
+            // navigate to the next frame
             if (++i == framesCache.size()) {
+                /* wrap */
                 i = 0;
             }
-        } else {
+        }
+        else {
+            // navigate to the previous frame
             if (--i == -1) {
+                /* wrap */
                 i = framesCache.size() - 1;
             }
         }
@@ -329,8 +421,8 @@ public class JDesktopPane extends JLayeredPane
     }
 
     private void verifyFramesCache() {
-        // If the frames cache is dirty, then recalculate the frame list.
-        if (componentOrderChanged || framesCache == null) {
+        // If framesCache is dirty, then recreate it.
+        if (componentOrderChanged) {
             componentOrderChanged = false;
             updateFramesCache();
         }
@@ -353,21 +445,21 @@ public class JDesktopPane extends JLayeredPane
      *        backward
      * @return the JInternalFrame that was selected or <code>null</code>
      *         if nothing was selected
+     * @since 1.6
      */
     public JInternalFrame selectFrame(boolean forward) {
-        JInternalFrame selected = getSelectedFrame();
-        JInternalFrame frameToSelect = getNextFrame(selected, forward);
+        JInternalFrame selectedFrame = getSelectedFrame();
+        JInternalFrame frameToSelect = getNextFrame(selectedFrame, forward);
         if (frameToSelect == null) {
             return null;
         }
-        // Moving the frames must not reorder the cycle being walked.
+        // Maintain navigation traversal order until an
+        // external stack change, such as a click on a frame.
         setComponentOrderCheckingEnabled(false);
-        if (forward && selected != null) {
-            // Moves the selected frame to the back so cycling stays round-robin.
-            selected.moveToBack();
+        if (forward && selectedFrame != null) {
+            selectedFrame.moveToBack();  // For Windows MDI fidelity.
         }
-        try {
-            frameToSelect.setSelected(true);
+        try { frameToSelect.setSelected(true);
         } catch (PropertyVetoException pve) {}
         setComponentOrderCheckingEnabled(true);
         return frameToSelect;
@@ -378,44 +470,63 @@ public class JDesktopPane extends JLayeredPane
      * @param enable a boolean value, where <code>true</code> means
      * a change in component order will cause a change in the keyboard
      * navigation order.
+     * @since 1.6
      */
     void setComponentOrderCheckingEnabled(boolean enable) {
         componentOrderCheckingEnabled = enable;
     }
 
-    private void noteOrderChange(Component comp) {
-        if (componentOrderCheckingEnabled
-                && (comp instanceof JInternalFrame || comp instanceof JInternalFrame.JDesktopIcon)) {
-            componentOrderChanged = true;
+    /**
+     * {@inheritDoc}
+     * @since 1.6
+     */
+    /** jdk17u: an icon added again is laid out afresh. */
+    private void checkComponentAttributes(Component comp) {
+        if (comp instanceof JInternalFrame && ((JInternalFrame) comp).isIcon()) {
+            ((JInternalFrame) comp).putClientProperty("wasIconOnce", Boolean.FALSE);
+        }
+    }
+
+    protected void addImpl(Component comp, Object constraints, int index) {
+        checkComponentAttributes(comp);
+        super.addImpl(comp, constraints, index);
+        if (componentOrderCheckingEnabled) {
+            if (comp instanceof JInternalFrame ||
+                comp instanceof JInternalFrame.JDesktopIcon) {
+                componentOrderChanged = true;
+            }
         }
     }
 
     /**
      * {@inheritDoc}
-     */
-    protected void addImpl(Component comp, Object constraints, int index) {
-        super.addImpl(comp, constraints, index);
-        noteOrderChange(comp);
-    }
-
-    /**
-     * {@inheritDoc}
+     * @since 1.6
      */
     public void remove(int index) {
-        if (componentOrderCheckingEnabled && index >= 0 && index < getComponentCount()) {
-            noteOrderChange(getComponent(index));
+        if (componentOrderCheckingEnabled) {
+            Component comp = getComponent(index);
+            if (comp instanceof JInternalFrame ||
+                comp instanceof JInternalFrame.JDesktopIcon) {
+                componentOrderChanged = true;
+            }
         }
         super.remove(index);
     }
 
     /**
      * {@inheritDoc}
+     * @since 1.6
      */
     public void removeAll() {
         if (componentOrderCheckingEnabled) {
             int count = getComponentCount();
             for (int i = 0; i < count; i++) {
-                noteOrderChange(getComponent(i));
+                Component comp = getComponent(i);
+                if (comp instanceof JInternalFrame ||
+                    comp instanceof JInternalFrame.JDesktopIcon) {
+                    componentOrderChanged = true;
+                    break;
+                }
             }
         }
         super.removeAll();
@@ -423,28 +534,37 @@ public class JDesktopPane extends JLayeredPane
 
     /**
      * {@inheritDoc}
+     * @since 1.6
      */
     public void setComponentZOrder(Component comp, int index) {
         super.setComponentZOrder(comp, index);
-        noteOrderChange(comp);
+        if (componentOrderCheckingEnabled) {
+            if (comp instanceof JInternalFrame ||
+                comp instanceof JInternalFrame.JDesktopIcon) {
+                componentOrderChanged = true;
+            }
+        }
     }
 
     /**
-     * Returns true to indicate that this component paints every pixel
-     * in its range. (In other words, it does not have a transparent
-     * background or foreground.)
-     *
-     * @return true
-     * @see JComponent#isOpaque
+     * See readObject() and writeObject() in JComponent for more
+     * information about serialization in Swing.
      */
-    public boolean isOpaque() {
-        return true;
+    private void writeObject(ObjectOutputStream s) throws IOException {
+        s.defaultWriteObject();
+        if (getUIClassID().equals(uiClassID)) {
+            byte count = JComponent.getWriteObjCounter(this);
+            JComponent.setWriteObjCounter(this, --count);
+            if (count == 0 && ui != null) {
+                ui.installUI(this);
+            }
+        }
     }
 
     void setUIProperty(String propertyName, Object value) {
         if (propertyName == "dragMode") {
             if (!dragModeSet) {
-                setDragMode(((Integer) value).intValue());
+                setDragMode(((Integer)value).intValue());
                 dragModeSet = false;
             }
         } else {
@@ -454,6 +574,10 @@ public class JDesktopPane extends JLayeredPane
 
     /**
      * Returns a string representation of this <code>JDesktopPane</code>.
+     * This method is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
      *
      * @return  a string representation of this <code>JDesktopPane</code>
      */
@@ -465,9 +589,16 @@ public class JDesktopPane extends JLayeredPane
         ",desktopManager=" + desktopManagerString;
     }
 
+/////////////////
+// Accessibility support
+////////////////
+
     /**
      * Gets the <code>AccessibleContext</code> associated with this
-     * <code>JDesktopPane</code>.
+     * <code>JDesktopPane</code>. For desktop panes, the
+     * <code>AccessibleContext</code> takes the form of an
+     * <code>AccessibleJDesktopPane</code>.
+     * A new <code>AccessibleJDesktopPane</code> instance is created if necessary.
      *
      * @return an <code>AccessibleJDesktopPane</code> that serves as the
      *         <code>AccessibleContext</code> of this <code>JDesktopPane</code>
@@ -481,7 +612,18 @@ public class JDesktopPane extends JLayeredPane
 
     /**
      * This class implements accessibility support for the
-     * <code>JDesktopPane</code> class.
+     * <code>JDesktopPane</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to desktop pane user-interface
+     * elements.
+     * <p>
+     * <strong>Warning:</strong>
+     * Serialized objects of this class will not be compatible with
+     * future Swing releases. The current serialization support is
+     * appropriate for short term storage or RMI between applications running
+     * the same version of Swing.  As of 1.4, support for long term storage
+     * of all JavaBeans&trade;
+     * has been added to the <code>java.beans</code> package.
+     * Please see {@link java.beans.XMLEncoder}.
      */
     protected class AccessibleJDesktopPane extends AccessibleJComponent {
 
@@ -490,6 +632,7 @@ public class JDesktopPane extends JLayeredPane
          *
          * @return an instance of AccessibleRole describing the role of the
          * object
+         * @see AccessibleRole
          */
         public AccessibleRole getAccessibleRole() {
             return AccessibleRole.DESKTOP_PANE;

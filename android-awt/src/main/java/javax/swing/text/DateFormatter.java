@@ -1,35 +1,160 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 2000, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package javax.swing.text;
+
+import java.awt.event.*;
+import java.text.*;
+import java.util.*;
+import javax.swing.*;
+import javax.swing.text.*;
+
+/**
+ * DateFormatter is an <code>InternationalFormatter</code> that does its
+ * formatting by way of an instance of <code>java.text.DateFormat</code>.
+ * <p>
+ * <strong>Warning:</strong>
+ * Serialized objects of this class will not be compatible with
+ * future Swing releases. The current serialization support is
+ * appropriate for short term storage or RMI between applications running
+ * the same version of Swing.  As of 1.4, support for long term storage
+ * of all JavaBeans&trade;
+ * has been added to the <code>java.beans</code> package.
+ * Please see {@link java.beans.XMLEncoder}.
+ *
+ * @see java.text.DateFormat
+ *
+ * @since 1.4
+ */
 public class DateFormatter extends InternationalFormatter {
-    public DateFormatter(){this(java.text.DateFormat.getDateInstance());}
-    public DateFormatter(java.text.DateFormat format){super(format);}
+    /**
+     * This is shorthand for
+     * <code>new DateFormatter(DateFormat.getDateInstance())</code>.
+     */
+    public DateFormatter() {
+        this(DateFormat.getDateInstance());
+    }
+
+    /**
+     * Returns a DateFormatter configured with the specified
+     * <code>Format</code> instance.
+     *
+     * @param format Format used to dictate legal values
+     */
+    public DateFormatter(DateFormat format) {
+        super(format);
+        setFormat(format);
+    }
+
+    /**
+     * Sets the format that dictates the legal values that can be edited
+     * and displayed.
+     * <p>
+     * If you have used the nullary constructor the value of this property
+     * will be determined for the current locale by way of the
+     * <code>Dateformat.getDateInstance()</code> method.
+     *
+     * @param format DateFormat instance used for converting from/to Strings
+     */
+    public void setFormat(DateFormat format) {
+        super.setFormat(format);
+    }
+
+    /**
+     * Returns the Calendar that <code>DateFormat</code> is associated with,
+     * or if the <code>Format</code> is not a <code>DateFormat</code>
+     * <code>Calendar.getInstance</code> is returned.
+     */
+    private Calendar getCalendar() {
+        Format f = getFormat();
+
+        if (f instanceof DateFormat) {
+            return ((DateFormat)f).getCalendar();
+        }
+        return Calendar.getInstance();
+    }
+
+
+    /**
+     * Returns true, as DateFormatterFilter will support
+     * incrementing/decrementing of the value.
+     */
+    boolean getSupportsIncrement() {
+        return true;
+    }
+
+    /**
+     * Returns the field that will be adjusted by adjustValue.
+     */
+    Object getAdjustField(int start, Map attributes) {
+        Iterator attrs = attributes.keySet().iterator();
+
+        while (attrs.hasNext()) {
+            Object key = attrs.next();
+
+            if ((key instanceof DateFormat.Field) &&
+                (key == DateFormat.Field.HOUR1 ||
+                 ((DateFormat.Field)key).getCalendarField() != -1)) {
+                return key;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Adjusts the Date if FieldPosition identifies a known calendar
+     * field.
+     */
+    Object adjustValue(Object value, Map attributes, Object key,
+                           int direction) throws
+                      BadLocationException, ParseException {
+        if (key != null) {
+            int field;
+
+            // HOUR1 has no corresponding calendar field, thus, map
+            // it to HOUR0 which will give the correct behavior.
+            if (key == DateFormat.Field.HOUR1) {
+                key = DateFormat.Field.HOUR0;
+            }
+            field = ((DateFormat.Field)key).getCalendarField();
+
+            Calendar calendar = getCalendar();
+
+            if (calendar != null) {
+                calendar.setTime((Date)value);
+
+                int fieldValue = calendar.get(field);
+
+                try {
+                    calendar.add(field, direction);
+                    value = calendar.getTime();
+                } catch (Throwable th) {
+                    value = null;
+                }
+                return value;
+            }
+        }
+        return null;
+    }
 }

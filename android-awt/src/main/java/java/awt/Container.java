@@ -1,32 +1,26 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1995, 2015, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package java.awt;
 
@@ -41,7 +35,7 @@ public class Container extends Component {
     // myself via setBounds". Only Panel/JPanel default to FlowLayout (set in their ctors).
     private LayoutManager layout = null;
 
-    protected Container() {
+    public Container() {
     }
 
     public int getComponentCount() { return children.size(); }
@@ -301,7 +295,7 @@ public class Container extends Component {
         /** The handler that fires a property change event when children are added or removed. */
         protected java.awt.event.ContainerListener accessibleContainerHandler = null;
 
-        protected class AccessibleContainerHandler implements java.awt.event.ContainerListener {
+        protected class AccessibleContainerHandler implements java.awt.event.ContainerListener, java.io.Serializable {
             public void componentAdded(java.awt.event.ContainerEvent e) {
                 Component c = e.getChild();
                 if (c != null && c instanceof javax.accessibility.Accessible) {
@@ -592,7 +586,7 @@ public class Container extends Component {
 
     private final List<java.awt.event.ContainerListener> containerListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    public void addContainerListener(java.awt.event.ContainerListener l) { if (l != null) containerListeners.add(l); }
+    public void addContainerListener(java.awt.event.ContainerListener l) { if (l != null) { newEventsOnly = true; containerListeners.add(l); } }
     public void removeContainerListener(java.awt.event.ContainerListener l) { containerListeners.remove(l); }
     public java.awt.event.ContainerListener[] getContainerListeners() {
         return containerListeners.toArray(new java.awt.event.ContainerListener[0]);
@@ -614,12 +608,11 @@ public class Container extends Component {
         dispatchEvent(new java.awt.event.ContainerEvent(this, id, child));
     }
 
-    @Override boolean eventEnabled(AWTEvent event) {
-        int id = event.getID();
+    @Override boolean eventTypeEnabled(int id) {
         if (id == java.awt.event.ContainerEvent.COMPONENT_ADDED || id == java.awt.event.ContainerEvent.COMPONENT_REMOVED) {
             return (eventMask & AWTEvent.CONTAINER_EVENT_MASK) != 0 || !containerListeners.isEmpty();
         }
-        return super.eventEnabled(event);
+        return super.eventTypeEnabled(id);
     }
 
     @Override protected void processEvent(AWTEvent event) {
@@ -773,6 +766,16 @@ public class Container extends Component {
     public void validate() {
         synchronized (getTreeLock()) {
             if (isValid()) return;
+            validateTree();
+        }
+    }
+
+    /**
+     * Lays this container out and then its children, whether or not it is valid itself.
+     * {@link #validate} calls it with the tree lock held.
+     */
+    protected void validateTree() {
+        synchronized (getTreeLock()) {
             // Catch per-container so one bad container's layout NPE doesn't abort the cascade.
             try { doLayout(); } catch (Throwable ignored) {}
             int count = children.size();
@@ -825,5 +828,75 @@ public class Container extends Component {
                 cg.dispose();
             }
         }
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>dispatchEvent(AWTEvent e)</code>
+     */
+    @Deprecated
+    public void deliverEvent(Event e) {
+        Component comp = getComponentAt(e.x, e.y);
+        if ((comp != null) && (comp != this)) {
+            e.translate(-comp.x, -comp.y);
+            comp.deliverEvent(e);
+        } else {
+            postEvent(e);
+        }
+    }
+
+    @Override boolean postsOldMouseEvents() { return true; }
+
+    /**
+     * Prints a listing of this container, and recursively its children, to the specified output stream,
+     * starting at the specified indentation.
+     */
+    @Override
+    public void list(java.io.PrintStream out, int indent) {
+        super.list(out, indent);
+        for (Component child : getComponents()) child.list(out, indent + 1);
+    }
+
+    /**
+     * Prints out a list, starting at the specified indentation, of all components in this container
+     * to the specified print writer.
+     */
+    @Override
+    public void list(java.io.PrintWriter out, int indent) {
+        super.list(out, indent);
+        for (Component child : getComponents()) child.list(out, indent + 1);
+    }
+
+    /** The layout manager's answer when it gives one (a {@link LayoutManager2}) and no size was set. */
+    @Override
+    public Dimension getMaximumSize() {
+        synchronized (getTreeLock()) {
+            if (!isMaximumSizeSet() && layout instanceof LayoutManager2) {
+                return ((LayoutManager2) layout).maximumLayoutSize(this);
+            }
+            return super.getMaximumSize();
+        }
+    }
+
+    /** The alignment along the x axis: the layout manager's, if it is a {@link LayoutManager2}. */
+    @Override
+    public float getAlignmentX() {
+        synchronized (getTreeLock()) {
+            return layout instanceof LayoutManager2 ? ((LayoutManager2) layout).getLayoutAlignmentX(this) : super.getAlignmentX();
+        }
+    }
+
+    /** The alignment along the y axis: the layout manager's, if it is a {@link LayoutManager2}. */
+    @Override
+    public float getAlignmentY() {
+        synchronized (getTreeLock()) {
+            return layout instanceof LayoutManager2 ? ((LayoutManager2) layout).getLayoutAlignmentY(this) : super.getAlignmentY();
+        }
+    }
+
+    /** {@code Container.invalidate}'s part: a {@link LayoutManager2} drops what it has cached. */
+    final void invalidateLayoutManager() {
+        LayoutManager manager = layout;
+        if (manager instanceof LayoutManager2) ((LayoutManager2) manager).invalidateLayout(this);
     }
 }

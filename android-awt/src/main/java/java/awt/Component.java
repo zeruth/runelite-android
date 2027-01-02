@@ -1,34 +1,31 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1995, 2015, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package java.awt;
+
+import java.io.PrintStream;
+import java.io.PrintWriter;
 
 import java.awt.event.ComponentListener;
 import java.awt.event.FocusListener;
@@ -76,7 +73,7 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
     public void removePropertyChangeListener(String name, java.beans.PropertyChangeListener listener) { properties().removePropertyChangeListener(name, listener); }
     public java.beans.PropertyChangeListener[] getPropertyChangeListeners() { return properties().getPropertyChangeListeners(); }
     public java.beans.PropertyChangeListener[] getPropertyChangeListeners(String name) { return properties().getPropertyChangeListeners(name); }
-    public void firePropertyChange(String name, Object oldValue, Object newValue) { if (!java.util.Objects.equals(oldValue, newValue)) repaint(); if (propertyChanges != null) propertyChanges.firePropertyChange(name, oldValue, newValue); }
+    protected void firePropertyChange(String name, Object oldValue, Object newValue) { if (!java.util.Objects.equals(oldValue, newValue)) repaint(); if (propertyChanges != null) propertyChanges.firePropertyChange(name, oldValue, newValue); }
     public void firePropertyChange(String name, boolean oldValue, boolean newValue) { if (oldValue != newValue) firePropertyChange(name, Boolean.valueOf(oldValue), Boolean.valueOf(newValue)); }
     public void firePropertyChange(String name, int oldValue, int newValue) { if (oldValue != newValue) firePropertyChange(name, Integer.valueOf(oldValue), Integer.valueOf(newValue)); }
     public void firePropertyChange(String name, byte oldValue, byte newValue) { if (oldValue != newValue) firePropertyChange(name, Byte.valueOf(oldValue), Byte.valueOf(newValue)); }
@@ -122,15 +119,15 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
     }
 
     protected int x, y, width, height;
-    // Defaults tuned for RuneLite's theme. On desktop FlatLaf populates
-    // UIManager.getDefaults() so JPanel/JLabel inherit the dark theme; we don't run
-    // FlatLaf's UI delegates, so a generic JPanel with no setBackground call would
-    // render as WHITE (the Swing default) sitting next to OSRS's dark UI. Pick
-    // ColorScheme.DARK_GRAY_COLOR (40,40,40) for bg and a near-white foreground so
-    // unstyled labels stay readable on the inherited dark bg.
-    protected Color foreground = new Color(0xC8, 0xC8, 0xC8);
-    protected Color background = new Color(0x28, 0x28, 0x28);
-    protected Font font = new Font(Font.DIALOG, Font.PLAIN, 12);
+    // Null until set, as on the JDK, so a look and feel can install its own and an unset
+    // component inherits its parent's.
+    protected Color foreground;
+    protected Color background;
+    protected Font font;
+    // What the native peer gives a mounted root that has none set: here RuneLite's dark theme.
+    private static final Color HOST_FOREGROUND = new Color(0xC8, 0xC8, 0xC8);
+    private static final Color HOST_BACKGROUND = new Color(0x28, 0x28, 0x28);
+    private static final Font HOST_FONT = new Font(Font.DIALOG, Font.PLAIN, 12);
     protected boolean visible = true;
     protected boolean enabled = true;
     private boolean hostShowing;
@@ -320,7 +317,12 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
         }
     }
 
-    public Color getForeground()  { return foreground; }
+    public Color getForeground() {
+        Color own = foreground;
+        if (own != null) return own;
+        Container above = parent;
+        return above != null ? above.getForeground() : notified ? HOST_FOREGROUND : null;
+    }
     private boolean foregroundSet;
     private boolean backgroundSet;
 
@@ -333,7 +335,12 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
         foregroundSet = c != null;
         firePropertyChange("foreground", old, c);
     }
-    public Color getBackground()  { return background; }
+    public Color getBackground() {
+        Color own = background;
+        if (own != null) return own;
+        Container above = parent;
+        return above != null ? above.getBackground() : notified ? HOST_BACKGROUND : null;
+    }
     public void setBackground(Color c) {
         Color old = background;
         background = c;
@@ -341,11 +348,24 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
         firePropertyChange("background", old, c);
     }
 
-    public Font getFont()         { return font; }
-    public void setFont(Font f)   { if (f != null && !f.equals(font)) { Font old = font; font = f; invalidate(); firePropertyChange("font", old, f); } }
+    public Font getFont() {
+        Font own = font;
+        if (own != null) return own;
+        Container above = parent;
+        return above != null ? above.getFont() : notified ? HOST_FONT : null;
+    }
+    public void setFont(Font f) {
+        Font old = font;
+        font = f;
+        firePropertyChange("font", old, f);
+        if (f != old && (old == null || !old.equals(f))) invalidate();
+    }
 
     public boolean isVisible()    { return visible; }
-    public void setVisible(boolean v) {
+    public void setVisible(boolean v) { show(v); }
+
+    /** The work of {@link #show()} and {@link #hide()}; windows add theirs by overriding it. */
+    void changeVisible(boolean v) {
         if (visible == v) return;
         boolean showing = isShowing();
         visible = v;
@@ -401,7 +421,8 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
      * used to keep its own parallel map, so every font in play was measured twice and held
      * two Paint + Typeface + width-table sets alive for the life of the process. */
     public FontMetrics getFontMetrics(Font f) {
-        if (f == null) f = font;
+        if (f == null) f = getFont();
+        if (f == null) f = HOST_FONT;
         return net.runelite.awt.impl.BufferedImageFontMetrics.forFont(f);
     }
 
@@ -470,6 +491,7 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
         for (Component c = this; c != null; c = c.parent) {
             c.subtreeLayoutGeneration++;
             c.valid = false;
+            if (c instanceof Container) ((Container) c).invalidateLayoutManager();
         }
     }
 
@@ -947,21 +969,21 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
     }
     public boolean isFocusCycleRoot(Container container) { return getFocusCycleRootAncestor() == container; }
 
-    public void addComponentListener(ComponentListener l)       { if (l != null) componentListeners.add(l); }
+    public void addComponentListener(ComponentListener l)       { if (l != null) { newEventsOnly = true; componentListeners.add(l); } }
     public void removeComponentListener(ComponentListener l)    { componentListeners.remove(l); }
-    public void addFocusListener(FocusListener l)               { if (l != null) focusListeners.add(l); }
+    public void addFocusListener(FocusListener l)               { if (l != null) { newEventsOnly = true; focusListeners.add(l); } }
     public void removeFocusListener(FocusListener l)            { focusListeners.remove(l); }
-    public void addHierarchyListener(HierarchyListener l)       { if (l != null) hierarchyListeners.add(l); }
+    public void addHierarchyListener(HierarchyListener l)       { if (l != null) { newEventsOnly = true; hierarchyListeners.add(l); } }
     public void removeHierarchyListener(HierarchyListener l)    { hierarchyListeners.remove(l); }
-    public void addKeyListener(KeyListener l)                   { if (l != null) keyListeners.add(l); }
+    public void addKeyListener(KeyListener l)                   { if (l != null) { newEventsOnly = true; keyListeners.add(l); } }
     public void removeKeyListener(KeyListener l)                { keyListeners.remove(l); }
-    public void addMouseListener(MouseListener l)               { if (l != null) mouseListeners.add(l); }
+    public void addMouseListener(MouseListener l)               { if (l != null) { newEventsOnly = true; mouseListeners.add(l); } }
     public void removeMouseListener(MouseListener l)            { mouseListeners.remove(l); }
-    public void addMouseMotionListener(MouseMotionListener l)   { if (l != null) mouseMotionListeners.add(l); }
+    public void addMouseMotionListener(MouseMotionListener l)   { if (l != null) { newEventsOnly = true; mouseMotionListeners.add(l); } }
     public void removeMouseMotionListener(MouseMotionListener l) { mouseMotionListeners.remove(l); }
-    public void addMouseWheelListener(MouseWheelListener l)     { if (l != null) mouseWheelListeners.add(l); }
+    public void addMouseWheelListener(MouseWheelListener l)     { if (l != null) { newEventsOnly = true; mouseWheelListeners.add(l); } }
     public void removeMouseWheelListener(MouseWheelListener l)  { mouseWheelListeners.remove(l); }
-    public void addInputMethodListener(InputMethodListener l)   { if (l != null) inputMethodListeners.add(l); }
+    public void addInputMethodListener(InputMethodListener l)   { if (l != null) { newEventsOnly = true; inputMethodListeners.add(l); } }
     public void removeInputMethodListener(InputMethodListener l) { inputMethodListeners.remove(l); }
     public InputMethodListener[] getInputMethodListeners() { return inputMethodListeners.toArray(new InputMethodListener[0]); }
 
@@ -1155,19 +1177,50 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
                 Toolkit.getDefaultToolkit().notifyAWTEventListeners(event);
                 manager.processKeyEvent(this, (KeyEvent) event);
                 if (((KeyEvent) event).isConsumed()) return;
-                if (eventEnabled(event)) processEvent(event);
+                deliver(event);
                 return;
             }
         }
         Toolkit.getDefaultToolkit().notifyAWTEventListeners(event);
-        if (eventEnabled(event)) processEvent(event);
+        deliver(event);
     }
+
+    /**
+     * Set once a listener or an {@link #enableEvents} mask asks for 1.1 events. Until then the
+     * component gets them the 1.0 way, as an {@link Event} handed up through postEvent.
+     */
+    boolean newEventsOnly;
+
+    private void deliver(AWTEvent event) {
+        if (eventEnabled(event)) processEvent(event);
+        if (newEventsOnly || event instanceof MouseEvent && !postsOldMouseEvents()) return;
+        Event old = event.convertToOld();
+        if (old == null) return;
+        int key = old.key, modifiers = old.modifiers;
+        postEvent(old);
+        if (old.isConsumed()) event.consume();
+        // A handler may have changed the key or the modifiers; copy them back.
+        switch (old.id) {
+            case Event.KEY_PRESS:
+            case Event.KEY_RELEASE:
+            case Event.KEY_ACTION:
+            case Event.KEY_ACTION_RELEASE:
+                if (old.key != key) ((KeyEvent) event).setKeyChar(old.getKeyEventChar());
+                if (old.modifiers != modifiers) ((KeyEvent) event).setModifiers(old.modifiers);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Lightweights get no 1.0 mouse events unless they are containers, as on the JDK. */
+    boolean postsOldMouseEvents() { return false; }
 
     /** Event types {@link #enableEvents} turned on, independent of registered listeners. */
     long eventMask;
 
     protected final void enableEvents(long eventsToEnable) {
-        synchronized (this) { eventMask |= eventsToEnable; }
+        synchronized (this) { eventMask |= eventsToEnable; newEventsOnly = true; }
     }
 
     protected final void disableEvents(long eventsToDisable) {
@@ -1180,8 +1233,9 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
      * Button, an id above {@link AWTEvent#RESERVED_ID_MAX}) are passed on: the shadow's
      * Button, TextField and friends do not override this the way the JDK's do.
      */
-    boolean eventEnabled(AWTEvent event) {
-        int id = event.getID();
+    boolean eventEnabled(AWTEvent event) { return eventTypeEnabled(event.getID()); }
+
+    boolean eventTypeEnabled(int id) {
         switch (id) {
             case java.awt.event.ComponentEvent.COMPONENT_MOVED:
             case java.awt.event.ComponentEvent.COMPONENT_RESIZED:
@@ -1454,7 +1508,7 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
         protected FocusListener accessibleAWTFocusHandler = null;
 
         /** Fires visibility property changes for the component's show and hide. */
-        protected class AccessibleAWTComponentHandler implements ComponentListener {
+        protected class AccessibleAWTComponentHandler implements ComponentListener, java.io.Serializable {
             public void componentHidden(java.awt.event.ComponentEvent e) {
                 if (accessibleContext != null) {
                     accessibleContext.firePropertyChange(
@@ -1476,7 +1530,7 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
         }
 
         /** Fires focus property changes for the component's focus gain and loss. */
-        protected class AccessibleAWTFocusHandler implements FocusListener {
+        protected class AccessibleAWTFocusHandler implements FocusListener, java.io.Serializable {
             public void focusGained(java.awt.event.FocusEvent event) {
                 if (accessibleContext != null) {
                     accessibleContext.firePropertyChange(
@@ -1698,6 +1752,685 @@ public abstract class Component implements ImageObserver, Serializable, MenuCont
 
         public void removeFocusListener(FocusListener l) {
             Component.this.removeFocusListener(l);
+        }
+    }
+
+    /**
+     * Ease-of-use constant for <code>getAlignmentY()</code>.
+     * Specifies an alignment to the top of the component.
+     * @see     #getAlignmentY
+     */
+    public static final float TOP_ALIGNMENT = 0.0f;
+
+    /**
+     * Ease-of-use constant for <code>getAlignmentY</code> and
+     * <code>getAlignmentX</code>. Specifies an alignment to
+     * the center of the component
+     * @see     #getAlignmentX
+     * @see     #getAlignmentY
+     */
+    public static final float CENTER_ALIGNMENT = 0.5f;
+
+    /**
+     * Ease-of-use constant for <code>getAlignmentY</code>.
+     * Specifies an alignment to the bottom of the component.
+     * @see     #getAlignmentY
+     */
+    public static final float BOTTOM_ALIGNMENT = 1.0f;
+
+    /**
+     * Ease-of-use constant for <code>getAlignmentX</code>.
+     * Specifies an alignment to the left side of the component.
+     * @see     #getAlignmentX
+     */
+    public static final float LEFT_ALIGNMENT = 0.0f;
+
+    /**
+     * Ease-of-use constant for <code>getAlignmentX</code>.
+     * Specifies an alignment to the right side of the component.
+     * @see     #getAlignmentX
+     */
+    public static final float RIGHT_ALIGNMENT = 1.0f;
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>setEnabled(boolean)</code>.
+     */
+    @Deprecated
+    public void enable(boolean b) {
+        if (b) {
+            enable();
+        } else {
+            disable();
+        }
+    }
+
+    /**
+     * Returns true if this component is painted to an offscreen image
+     * ("buffer") that's copied to the screen later.  Component
+     * subclasses that support double buffering should override this
+     * method to return true if double buffering is enabled.
+     *
+     * @return false by default
+     */
+    public boolean isDoubleBuffered() {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>setVisible(boolean)</code>.
+     */
+    @Deprecated
+    public void show(boolean b) {
+        if (b) {
+            show();
+        } else {
+            hide();
+        }
+    }
+
+    /**
+     * Returns whether the font has been explicitly set for this Component. If
+     * this method returns <code>false</code>, this Component is inheriting its
+     * font from an ancestor.
+     *
+     * @return <code>true</code> if the font has been explicitly set for this
+     *         Component; <code>false</code> otherwise.
+     * @since 1.4
+     */
+    public boolean isFontSet() {
+        return (font != null);
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getSize()</code>.
+     */
+    @Deprecated
+    public Dimension size() {
+        return new Dimension(width, height);
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getBounds()</code>.
+     */
+    @Deprecated
+    public Rectangle bounds() {
+        return new Rectangle(x, y, width, height);
+    }
+
+    /**
+     * Stores the bounds of this component into "return value" <b>rv</b> and
+     * return <b>rv</b>.  If rv is <code>null</code> a new
+     * <code>Rectangle</code> is allocated.
+     * This version of <code>getBounds</code> is useful if the caller
+     * wants to avoid allocating a new <code>Rectangle</code> object
+     * on the heap.
+     *
+     * @param rv the return value, modified to the components bounds
+     * @return rv
+     */
+    public Rectangle getBounds(Rectangle rv) {
+        if (rv == null) {
+            return new Rectangle(getX(), getY(), getWidth(), getHeight());
+        }
+        else {
+            rv.setBounds(getX(), getY(), getWidth(), getHeight());
+            return rv;
+        }
+    }
+
+    /**
+     * Stores the x,y origin of this component into "return value" <b>rv</b>
+     * and return <b>rv</b>.   If rv is <code>null</code> a new
+     * <code>Point</code> is allocated.
+     * This version of <code>getLocation</code> is useful if the
+     * caller wants to avoid allocating a new <code>Point</code>
+     * object on the heap.
+     *
+     * @param rv the return value, modified to the components location
+     * @return rv
+     */
+    public Point getLocation(Point rv) {
+        if (rv == null) {
+            return new Point(getX(), getY());
+        }
+        else {
+            rv.setLocation(getX(), getY());
+            return rv;
+        }
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>dispatchEvent(AWTEvent e)</code>.
+     */
+    @Deprecated
+    public void deliverEvent(Event e) {
+        postEvent(e);
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by dispatchEvent(AWTEvent).
+     */
+    @Deprecated
+    public boolean postEvent(Event e) {
+        if (handleEvent(e)) {
+            e.consume();
+            return true;
+        }
+
+        Component parent = this.parent;
+        int eventx = e.x;
+        int eventy = e.y;
+        if (parent != null) {
+            e.translate(x, y);
+            if (parent.postEvent(e)) {
+                e.consume();
+                return true;
+            }
+            // restore coords
+            e.x = eventx;
+            e.y = eventy;
+        }
+        return false;
+    }
+
+    /**
+     * Potentially coalesce an event being posted with an existing
+     * event.  This method is called by <code>EventQueue.postEvent</code>
+     * if an event with the same ID as the event to be posted is found in
+     * the queue (both events must have this component as their source).
+     * This method either returns a coalesced event which replaces
+     * the existing event (and the new event is then discarded), or
+     * <code>null</code> to indicate that no combining should be done
+     * (add the second event to the end of the queue).  Either event
+     * parameter may be modified and returned, as the other one is discarded
+     * unless <code>null</code> is returned.
+     * <p>
+     * This implementation of <code>coalesceEvents</code> coalesces
+     * two event types: mouse move (and drag) events,
+     * and paint (and update) events.
+     * For mouse move events the last event is always returned, causing
+     * intermediate moves to be discarded.  For paint events, the new
+     * event is coalesced into a complex <code>RepaintArea</code> in the peer.
+     * The new <code>AWTEvent</code> is always returned.
+     *
+     * @param  existingEvent  the event already on the <code>EventQueue</code>
+     * @param  newEvent       the event being posted to the
+     *          <code>EventQueue</code>
+     * @return a coalesced event, or <code>null</code> indicating that no
+     *          coalescing was done
+     */
+    protected AWTEvent coalesceEvents(AWTEvent existingEvent,
+                                      AWTEvent newEvent) {
+        return null;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1
+     * replaced by processEvent(AWTEvent).
+     */
+    @Deprecated
+    public boolean handleEvent(Event evt) {
+        switch (evt.id) {
+          case Event.MOUSE_ENTER:
+              return mouseEnter(evt, evt.x, evt.y);
+
+          case Event.MOUSE_EXIT:
+              return mouseExit(evt, evt.x, evt.y);
+
+          case Event.MOUSE_MOVE:
+              return mouseMove(evt, evt.x, evt.y);
+
+          case Event.MOUSE_DOWN:
+              return mouseDown(evt, evt.x, evt.y);
+
+          case Event.MOUSE_DRAG:
+              return mouseDrag(evt, evt.x, evt.y);
+
+          case Event.MOUSE_UP:
+              return mouseUp(evt, evt.x, evt.y);
+
+          case Event.KEY_PRESS:
+          case Event.KEY_ACTION:
+              return keyDown(evt, evt.key);
+
+          case Event.KEY_RELEASE:
+          case Event.KEY_ACTION_RELEASE:
+              return keyUp(evt, evt.key);
+
+          case Event.ACTION_EVENT:
+              return action(evt, evt.arg);
+          case Event.GOT_FOCUS:
+              return gotFocus(evt, evt.arg);
+          case Event.LOST_FOCUS:
+              return lostFocus(evt, evt.arg);
+        }
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processMouseEvent(MouseEvent).
+     */
+    @Deprecated
+    public boolean mouseDown(Event evt, int x, int y) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processMouseMotionEvent(MouseEvent).
+     */
+    @Deprecated
+    public boolean mouseDrag(Event evt, int x, int y) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processMouseEvent(MouseEvent).
+     */
+    @Deprecated
+    public boolean mouseUp(Event evt, int x, int y) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processMouseMotionEvent(MouseEvent).
+     */
+    @Deprecated
+    public boolean mouseMove(Event evt, int x, int y) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processMouseEvent(MouseEvent).
+     */
+    @Deprecated
+    public boolean mouseEnter(Event evt, int x, int y) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processMouseEvent(MouseEvent).
+     */
+    @Deprecated
+    public boolean mouseExit(Event evt, int x, int y) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processKeyEvent(KeyEvent).
+     */
+    @Deprecated
+    public boolean keyDown(Event evt, int key) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processKeyEvent(KeyEvent).
+     */
+    @Deprecated
+    public boolean keyUp(Event evt, int key) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * should register this component as ActionListener on component
+     * which fires action events.
+     */
+    @Deprecated
+    public boolean action(Event evt, Object what) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processFocusEvent(FocusEvent).
+     */
+    @Deprecated
+    public boolean gotFocus(Event evt, Object what) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by processFocusEvent(FocusEvent).
+     */
+    @Deprecated
+    public boolean lostFocus(Event evt, Object what) {
+        return false;
+    }
+
+    /**
+     * @deprecated As of JDK version 1.1,
+     * replaced by transferFocus().
+     */
+    @Deprecated
+    public void nextFocus() {
+        transferFocus(false);
+    }
+
+    /**
+     * Returns a string representation of this component and its values.
+     * @return    a string representation of this component
+     * @since     JDK1.0
+     */
+    public String toString() {
+        return getClass().getName() + '[' + paramString() + ']';
+    }
+
+    /**
+     * Prints a listing of this component to the standard system output
+     * stream <code>System.out</code>.
+     * @see       java.lang.System#out
+     * @since     JDK1.0
+     */
+    public void list() {
+        list(System.out, 0);
+    }
+
+    /**
+     * Prints a listing of this component to the specified output
+     * stream.
+     * @param    out   a print stream
+     * @throws   NullPointerException if {@code out} is {@code null}
+     * @since    JDK1.0
+     */
+    public void list(PrintStream out) {
+        list(out, 0);
+    }
+
+    /**
+     * Prints out a list, starting at the specified indentation, to the
+     * specified print stream.
+     * @param     out      a print stream
+     * @param     indent   number of spaces to indent
+     * @see       java.io.PrintStream#println(java.lang.Object)
+     * @throws    NullPointerException if {@code out} is {@code null}
+     * @since     JDK1.0
+     */
+    public void list(PrintStream out, int indent) {
+        for (int i = 0 ; i < indent ; i++) {
+            out.print(" ");
+        }
+        out.println(this);
+    }
+
+    /**
+     * Prints a listing to the specified print writer.
+     * @param  out  the print writer to print to
+     * @throws NullPointerException if {@code out} is {@code null}
+     * @since JDK1.1
+     */
+    public void list(PrintWriter out) {
+        list(out, 0);
+    }
+
+    /**
+     * Prints out a list, starting at the specified indentation, to
+     * the specified print writer.
+     * @param out the print writer to print to
+     * @param indent the number of spaces to indent
+     * @throws NullPointerException if {@code out} is {@code null}
+     * @see       java.io.PrintStream#println(java.lang.Object)
+     * @since JDK1.1
+     */
+    public void list(PrintWriter out, int indent) {
+        for (int i = 0 ; i < indent ; i++) {
+            out.print(" ");
+        }
+        out.println(this);
+    }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>setEnabled(boolean)</code>. */
+    @Deprecated
+    public void enable() { setEnabled(true); }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>setEnabled(boolean)</code>. */
+    @Deprecated
+    public void disable() { setEnabled(false); }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>setVisible(boolean)</code>. */
+    @Deprecated
+    public void show() { changeVisible(true); }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>setVisible(boolean)</code>. */
+    @Deprecated
+    public void hide() { changeVisible(false); }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>getLocation()</code>. */
+    @Deprecated
+    public Point location() { return getLocation(); }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>getPreferredSize()</code>. */
+    @Deprecated
+    public Dimension preferredSize() { return getPreferredSize(); }
+
+    /** @deprecated As of JDK version 1.1, replaced by <code>getMinimumSize()</code>. */
+    @Deprecated
+    public Dimension minimumSize() { return getMinimumSize(); }
+
+    /** The color model a native window of this component would use: the toolkit's. */
+    public java.awt.image.ColorModel getColorModel() { return getToolkit().getColorModel(); }
+
+    public java.awt.image.VolatileImage createVolatileImage(int width, int height) {
+        return new net.runelite.awt.impl.BufferedBackedVolatileImage(width, height, Transparency.OPAQUE);
+    }
+
+    public java.awt.image.VolatileImage createVolatileImage(int width, int height, ImageCapabilities caps) throws AWTException {
+        // REMIND : check caps
+        return createVolatileImage(width, height);
+    }
+
+    /**
+     * JDK 9+ (9): jdk17u java.desktop/share/classes/java/awt/Component.java. The shape cut out of
+     * the heavyweight components below this one. Every component here is composited in paint order,
+     * so nothing is ever below it that could cover it: accepted, with nothing to apply it to.
+     */
+    public void setMixingCutoutShape(Shape shape) {}
+
+    /** The strategy made by {@link Window#createBufferStrategy}, if any. */
+    transient java.awt.image.BufferStrategy bufferStrategy;
+
+    /**
+     * Page flipping hands the screen's own buffers to the application. Android's compositor owns
+     * those, so, as on a desktop whose screen cannot flip, creating this strategy always fails and
+     * callers fall back to {@link BltBufferStrategy}.
+     */
+    protected class FlipBufferStrategy extends java.awt.image.BufferStrategy {
+        /** The number of buffers */
+        protected int numBuffers; // = 0
+        /** The buffering capabilities */
+        protected BufferCapabilities caps; // = null
+        /** The drawing buffer */
+        protected Image drawBuffer; // = null
+        /** The drawing buffer as a volatile image */
+        protected java.awt.image.VolatileImage drawVBuffer; // = null
+        /** Whether or not the drawing buffer has been recently restored from a lost state. */
+        protected boolean validatedContents; // = false
+
+        protected FlipBufferStrategy(int numBuffers, BufferCapabilities caps) throws AWTException {
+            if (!(Component.this instanceof Window) && !(Component.this instanceof Canvas)) {
+                throw new ClassCastException("Component must be a Canvas or Window");
+            }
+            this.numBuffers = numBuffers;
+            this.caps = caps;
+            createBuffers(numBuffers, caps);
+        }
+
+        protected void createBuffers(int numBuffers, BufferCapabilities caps) throws AWTException {
+            if (numBuffers < 2) throw new IllegalArgumentException("Number of buffers cannot be less than two");
+            if (!caps.isPageFlipping()) throw new IllegalArgumentException("Page flipping capabilities must be specified");
+            throw new AWTException("Page flipping is not supported");
+        }
+
+        protected Image getBackBuffer() {
+            if (drawBuffer == null) throw new IllegalStateException("No back buffer: page flipping is not supported");
+            return drawBuffer;
+        }
+
+        protected void flip(BufferCapabilities.FlipContents flipAction) {
+            throw new IllegalStateException("Page flipping is not supported");
+        }
+
+        protected void destroyBuffers() {
+            drawBuffer = null;
+            drawVBuffer = null;
+        }
+
+        public BufferCapabilities getCapabilities() { return caps; }
+
+        public Graphics getDrawGraphics() {
+            revalidate();
+            return getBackBuffer().getGraphics();
+        }
+
+        protected void revalidate() { validatedContents = false; }
+        public boolean contentsLost() { return drawVBuffer != null && drawVBuffer.contentsLost(); }
+        public boolean contentsRestored() { return validatedContents; }
+        public void show() { flip(caps.getFlipContents()); }
+
+        public void dispose() {
+            destroyBuffers();
+            if (Component.this.bufferStrategy == this) Component.this.bufferStrategy = null;
+        }
+    }
+
+    /** Blits offscreen surfaces to this component, as the JDK's class of the same name. */
+    protected class BltBufferStrategy extends java.awt.image.BufferStrategy {
+        /** The buffering capabilities */
+        protected BufferCapabilities caps; // = null
+        /** The back buffers */
+        protected java.awt.image.VolatileImage[] backBuffers; // = null
+        /** Whether or not the drawing buffer has been recently restored from a lost state. */
+        protected boolean validatedContents; // = false
+        /** Size of the back buffers */
+        protected int width;
+        protected int height;
+        /** Insets for the hosting Component. */
+        private Insets insets = new Insets(0, 0, 0, 0);
+        /** The last shown frame, for a component the host paints instead of handing out its Graphics. */
+        private Image front;
+
+        protected BltBufferStrategy(int numBuffers, BufferCapabilities caps) {
+            this.caps = caps;
+            createBackBuffers(numBuffers - 1);
+        }
+
+        public void dispose() {
+            if (backBuffers != null) {
+                for (int i = backBuffers.length - 1; i >= 0; i--) {
+                    if (backBuffers[i] != null) {
+                        backBuffers[i].flush();
+                        backBuffers[i] = null;
+                    }
+                }
+                backBuffers = null;
+            }
+            front = null;
+            if (Component.this.bufferStrategy == this) Component.this.bufferStrategy = null;
+        }
+
+        private Insets currentInsets() {
+            return Component.this instanceof Container ? ((Container) Component.this).getInsets() : new Insets(0, 0, 0, 0);
+        }
+
+        protected void createBackBuffers(int numBuffers) {
+            if (numBuffers == 0) {
+                backBuffers = null;
+                return;
+            }
+            width = getWidth();
+            height = getHeight();
+            insets = currentInsets();
+            int w = Math.max(1, width - insets.left - insets.right), h = Math.max(1, height - insets.top - insets.bottom);
+            if (backBuffers == null) backBuffers = new java.awt.image.VolatileImage[numBuffers];
+            for (int i = 0; i < numBuffers; i++) {
+                if (backBuffers[i] != null) backBuffers[i].flush();
+                backBuffers[i] = createVolatileImage(w, h);
+            }
+        }
+
+        public BufferCapabilities getCapabilities() { return caps; }
+
+        public Graphics getDrawGraphics() {
+            revalidate();
+            if (backBuffers == null) return getGraphics();
+            Graphics g = backBuffers[backBuffers.length - 1].getGraphics();
+            g.translate(-insets.left, -insets.top);
+            return g;
+        }
+
+        public void show() {
+            if (backBuffers == null) return;
+            // Towards the front, as the JDK: the last buffer was drawn, buffer 0 reaches the screen.
+            for (int i = backBuffers.length - 1; i > 0; i--) copy(backBuffers[i], backBuffers[i - 1].getGraphics(), 0, 0);
+            Graphics g = getGraphics();
+            if (g != null) {
+                copy(backBuffers[0], g, insets.left, insets.top);
+                return;
+            }
+            Image frame = createImage(backBuffers[0].getWidth(), backBuffers[0].getHeight());
+            copy(backBuffers[0], frame.getGraphics(), 0, 0);
+            front = frame;
+            repaint();
+        }
+
+        private void copy(Image from, Graphics to, int x, int y) {
+            try { to.drawImage(from, x, y, null); } finally { to.dispose(); }
+        }
+
+        void paintFront(Graphics g) {
+            Image frame = front;
+            if (frame != null) g.drawImage(frame, insets.left, insets.top, null);
+        }
+
+        protected void revalidate() {
+            validatedContents = false;
+            if (backBuffers == null) return;
+            if (getWidth() != width || getHeight() != height || !currentInsets().equals(insets)) {
+                createBackBuffers(backBuffers.length);
+                validatedContents = true;
+            }
+            int state = backBuffers[backBuffers.length - 1].validate(getGraphicsConfiguration());
+            if (state == java.awt.image.VolatileImage.IMAGE_INCOMPATIBLE) createBackBuffers(backBuffers.length);
+            if (state != java.awt.image.VolatileImage.IMAGE_OK) validatedContents = true;
+        }
+
+        public boolean contentsLost() { return backBuffers != null && backBuffers[backBuffers.length - 1].contentsLost(); }
+        public boolean contentsRestored() { return validatedContents; }
+    }
+
+    private static final java.util.Map<Class<?>, Boolean> COALESCING = new java.util.WeakHashMap<>();
+
+    /** Whether the class overrides {@link #coalesceEvents}; only then is it worth asking. */
+    static boolean coalescingEnabled(Class<?> type) {
+        synchronized (COALESCING) {
+            Boolean known = COALESCING.get(type);
+            if (known != null) return known;
+            boolean overrides = false;
+            for (Class<?> c = type; c != null && c != Component.class && !overrides; c = c.getSuperclass()) {
+                try {
+                    c.getDeclaredMethod("coalesceEvents", AWTEvent.class, AWTEvent.class);
+                    overrides = true;
+                } catch (NoSuchMethodException inherited) {
+                    // look further up
+                }
+            }
+            COALESCING.put(type, overrides);
+            return overrides;
         }
     }
 }

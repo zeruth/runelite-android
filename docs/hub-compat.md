@@ -70,6 +70,21 @@ A signature that is deliberately unsupported (no Android equivalent, a plugin on
 
 `--update-baseline` keeps the status and note while the signature stays unresolved.
 
+### Shelved for good
+
+`SHELVED` in `tools-src/hub-compat-issues.py` lists the packages whose gaps are closed
+permanently, each with its reason. Their signatures are documented by themselves, and a new
+one does not fail the gate. Two kinds belong there:
+
+- what Android cannot have: desktop OpenGL/OpenCL, JNA, HotSpot diagnostics;
+- what desktop RuneLite does not have either, such as the servlet classes a chart library
+  names: the plugin behaves the same on both.
+
+Anything the app could provide stays out, so it keeps failing until it is provided.
+
+The scan also counts what the app ships for plugins (H2, SQLite) and the calls
+`JdkRetargets` rewrites, since a plugin never links those itself.
+
 ## Updating issues #62-#72
 
 ```

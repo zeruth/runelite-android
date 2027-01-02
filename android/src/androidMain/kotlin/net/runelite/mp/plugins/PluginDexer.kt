@@ -180,9 +180,9 @@ internal class PluginDexer(private val context: Context) : PluginHubHooks.Dexer
     {
         /**
          * Core-library types must match the APK, including Flow publisher signatures. `jdk1` is
-         * the first JdkRetargets table; bump it whenever a row or shim name changes.
+         * the first JdkRetargets table, `jdk2` the one with Process; bump it whenever a row or shim name changes.
          */
-        private const val FORMAT = "v5-jdk1-${RuntimeDexConfiguration.CACHE_VERSION}"
+        private const val FORMAT = "v5-jdk2-${RuntimeDexConfiguration.CACHE_VERSION}"
         private val DEX_NAME = Regex("""classes\d*\.dex""")
         private val DESKTOP_ONLY = listOf(
             "org/lwjgl/" to "LWJGL (desktop OpenGL)",

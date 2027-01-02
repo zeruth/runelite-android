@@ -566,9 +566,21 @@ public class Font implements Serializable {
 
     // ---------------------------------------------------------------- attributes
 
-    /** Returns the defined attributes of this font; the map is unmodifiable. */
+    /** Returns the attributes of this font that differ from their defaults. */
     public Map<TextAttribute, ?> getAttributes() {
-        return Collections.unmodifiableMap(new HashMap<TextAttribute, Object>(values));
+        // A copy the caller may change. As the JDK's AttributeMap, it leaves out what has its default value.
+        Map<TextAttribute, Object> attributes = new HashMap<TextAttribute, Object>(values);
+        attributes.remove(TextAttribute.WEIGHT, TextAttribute.WEIGHT_REGULAR);
+        attributes.remove(TextAttribute.WIDTH, TextAttribute.WIDTH_REGULAR);
+        attributes.remove(TextAttribute.POSTURE, TextAttribute.POSTURE_REGULAR);
+        attributes.remove(TextAttribute.SIZE, 12f);
+        attributes.remove(TextAttribute.TRACKING, 0f);
+        attributes.remove(TextAttribute.SUPERSCRIPT, 0);
+        attributes.remove(TextAttribute.UNDERLINE, -1);
+        attributes.remove(TextAttribute.STRIKETHROUGH, Boolean.FALSE);
+        attributes.remove(TextAttribute.KERNING, 0);
+        attributes.remove(TextAttribute.LIGATURES, 0);
+        return attributes;
     }
 
     /** Returns the keys of all attributes this font supports (every TextAttribute but FONT). */

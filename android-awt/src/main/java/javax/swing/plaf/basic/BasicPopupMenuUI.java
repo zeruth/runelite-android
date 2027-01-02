@@ -34,6 +34,7 @@ import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.awt.event.MouseEvent;
+import javax.swing.BoxLayout;
 import javax.swing.AbstractAction;
 import javax.swing.Action;
 import javax.swing.ActionMap;
@@ -58,7 +59,6 @@ import javax.swing.event.MenuKeyEvent;
 import javax.swing.event.MenuKeyListener;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
-import javax.swing.plaf.ActionMapUIResource;
 import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.PopupMenuUI;
 import javax.swing.plaf.UIResource;
@@ -67,8 +67,7 @@ import javax.swing.plaf.UIResource;
  * A Windows L&amp;F implementation of PopupMenuUI.  This implementation
  * is a "combined" view/controller.
  *
- * <p>Android port: the popup keeps its host-painted look ({@link #paint} hands back to the
- * component's default painting), and 8u's {@code MouseGrabber} is left out because outside
+ * <p>Android port: 8u's {@code MouseGrabber} is left out because outside
  * taps are dismissed by the host popup layer. Keyboard navigation (the
  * {@code PopupMenu.selectedWindowInputMapBindings} actions installed on the invoker's root
  * pane while a menu is posted) and popup mnemonics are as in 8u.
@@ -117,6 +116,10 @@ public class BasicPopupMenuUI extends PopupMenuUI {
     }
 
     public void installDefaults() {
+        if (popupMenu.getLayout() == null || popupMenu.getLayout() instanceof UIResource) {
+            popupMenu.setLayout(new DefaultMenuLayout(popupMenu, BoxLayout.Y_AXIS));
+        }
+
         LookAndFeel.installProperty(popupMenu, "opaque", Boolean.TRUE);
         LookAndFeel.installBorder(popupMenu, "PopupMenu.border");
         LookAndFeel.installColorsAndFont(popupMenu,
@@ -163,15 +166,28 @@ public class BasicPopupMenuUI extends PopupMenuUI {
         return windowInputMap;
     }
 
+    /** Called when the look and feel goes: the next popup menu makes a helper with the new one's action map. */
+    static void uninstallKeyboardHelper() {
+        synchronized (BasicPopupMenuUI.class) {
+            if (menuKeyboardHelper != null) {
+                menuKeyboardHelper.uninstall();
+            }
+        }
+    }
+
     static ActionMap getActionMap() {
-        ActionMap map = new ActionMapUIResource();
-        map.put(Actions.CANCEL, new Actions(Actions.CANCEL));
-        map.put(Actions.SELECT_NEXT, new Actions(Actions.SELECT_NEXT));
-        map.put(Actions.SELECT_PREVIOUS, new Actions(Actions.SELECT_PREVIOUS));
-        map.put(Actions.SELECT_PARENT, new Actions(Actions.SELECT_PARENT));
-        map.put(Actions.SELECT_CHILD, new Actions(Actions.SELECT_CHILD));
-        map.put(Actions.RETURN, new Actions(Actions.RETURN));
-        return map;
+        return LazyActionMap.getActionMap(BasicPopupMenuUI.class,
+                                          "PopupMenu.actionMap");
+    }
+
+    static void loadActionMap(LazyActionMap map) {
+        map.put(new Actions(Actions.CANCEL));
+        map.put(new Actions(Actions.SELECT_NEXT));
+        map.put(new Actions(Actions.SELECT_PREVIOUS));
+        map.put(new Actions(Actions.SELECT_PARENT));
+        map.put(new Actions(Actions.SELECT_CHILD));
+        map.put(new Actions(Actions.RETURN));
+        BasicLookAndFeel.installAudioActionMap(map);
     }
 
     public void uninstallUI(JComponent c) {
@@ -200,12 +216,6 @@ public class BasicPopupMenuUI extends PopupMenuUI {
         SwingUtilities.replaceUIInputMap(popupMenu,
                                   JComponent.WHEN_IN_FOCUSED_WINDOW, null);
     }
-
-    /** The popup's look is host-painted; a subclass that paints overrides this. */
-    public void paint(Graphics g, JComponent c) {
-        c.hostPaintDefaultComponent(g);
-    }
-
     static MenuElement getFirstPopup() {
         MenuSelectionManager msm = MenuSelectionManager.defaultManager();
         MenuElement[] p = msm.getSelectedPath();
@@ -231,6 +241,16 @@ public class BasicPopupMenuUI extends PopupMenuUI {
             }
         }
         return popup;
+    }
+
+    static java.util.List<JPopupMenu> getPopups() {
+        java.util.List<JPopupMenu> list = new java.util.ArrayList<JPopupMenu>();
+        for (MenuElement element : MenuSelectionManager.defaultManager().getSelectedPath()) {
+            if (element instanceof JPopupMenu) {
+                list.add((JPopupMenu) element);
+            }
+        }
+        return list;
     }
 
     public boolean isPopupTrigger(MouseEvent e) {

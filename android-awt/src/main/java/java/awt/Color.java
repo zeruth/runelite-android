@@ -1,32 +1,26 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1995, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package java.awt;
 
@@ -158,10 +152,12 @@ public class Color implements Paint, Serializable {
     }
 
 
-    public int getRed()   { return (value >> 16) & 0xFF; }
-    public int getGreen() { return (value >> 8) & 0xFF; }
-    public int getBlue()  { return value & 0xFF; }
-    public int getAlpha() { return (value >> 24) & 0xFF; }
+    // Through getRGB(), as the JDK: a subclass that derives its colour (Nimbus's DerivedColor,
+    // SystemColor) overrides only that.
+    public int getRed()   { return (getRGB() >> 16) & 0xFF; }
+    public int getGreen() { return (getRGB() >> 8) & 0xFF; }
+    public int getBlue()  { return getRGB() & 0xFF; }
+    public int getAlpha() { return (getRGB() >> 24) & 0xFF; }
     public int getRGB()   { return value; }
 
     public static Color decode(String nm) throws NumberFormatException {
@@ -368,7 +364,7 @@ public class Color implements Paint, Serializable {
 
     @Override
     public boolean equals(Object obj) {
-        return obj instanceof Color && ((Color) obj).value == this.value;
+        return obj instanceof Color && ((Color) obj).getRGB() == this.getRGB();
     }
 
     @Override
@@ -388,4 +384,85 @@ public class Color implements Paint, Serializable {
     }
 
     private static final double FACTOR = 0.7;
+
+
+    /**
+     * Finds a color in the system properties.
+     * <p>
+     * The argument is treated as the name of a system property to
+     * be obtained. The string value of this property is then interpreted
+     * as an integer which is then converted to a <code>Color</code>
+     * object.
+     * <p>
+     * If the specified property is not found or could not be parsed as
+     * an integer then <code>null</code> is returned.
+     * @param    nm the name of the color property
+     * @return   the <code>Color</code> converted from the system
+     *          property.
+     * @see      java.lang.System#getProperty(java.lang.String)
+     * @see      java.lang.Integer#getInteger(java.lang.String)
+     * @see      java.awt.Color#Color(int)
+     * @since    JDK1.0
+     */
+    public static Color getColor(String nm) {
+        return getColor(nm, null);
+    }
+
+
+    /**
+     * Finds a color in the system properties.
+     * <p>
+     * The first argument is treated as the name of a system property to
+     * be obtained. The string value of this property is then interpreted
+     * as an integer which is then converted to a <code>Color</code>
+     * object.
+     * <p>
+     * If the specified property is not found or cannot be parsed as
+     * an integer then the <code>Color</code> specified by the second
+     * argument is returned instead.
+     * @param    nm the name of the color property
+     * @param    v    the default <code>Color</code>
+     * @return   the <code>Color</code> converted from the system
+     *          property, or the specified <code>Color</code>.
+     * @see      java.lang.System#getProperty(java.lang.String)
+     * @see      java.lang.Integer#getInteger(java.lang.String)
+     * @see      java.awt.Color#Color(int)
+     * @since    JDK1.0
+     */
+    public static Color getColor(String nm, Color v) {
+        Integer intval = Integer.getInteger(nm);
+        if (intval == null) {
+            return v;
+        }
+        int i = intval.intValue();
+        return new Color((i >> 16) & 0xFF, (i >> 8) & 0xFF, i & 0xFF);
+    }
+
+
+    /**
+     * Finds a color in the system properties.
+     * <p>
+     * The first argument is treated as the name of a system property to
+     * be obtained. The string value of this property is then interpreted
+     * as an integer which is then converted to a <code>Color</code>
+     * object.
+     * <p>
+     * If the specified property is not found or could not be parsed as
+     * an integer then the integer value <code>v</code> is used instead,
+     * and is converted to a <code>Color</code> object.
+     * @param    nm  the name of the color property
+     * @param    v   the default color value, as an integer
+     * @return   the <code>Color</code> converted from the system
+     *          property or the <code>Color</code> converted from
+     *          the specified integer.
+     * @see      java.lang.System#getProperty(java.lang.String)
+     * @see      java.lang.Integer#getInteger(java.lang.String)
+     * @see      java.awt.Color#Color(int)
+     * @since    JDK1.0
+     */
+    public static Color getColor(String nm, int v) {
+        Integer intval = Integer.getInteger(nm);
+        int i = (intval != null) ? intval.intValue() : v;
+        return new Color((i >> 16) & 0xFF, (i >> 8) & 0xFF, (i >> 0) & 0xFF);
+    }
 }

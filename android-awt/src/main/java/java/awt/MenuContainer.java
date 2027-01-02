@@ -32,4 +32,8 @@ package java.awt;
 public interface MenuContainer {
     Font getFont();
     void remove(MenuComponent component);
+
+    /** @deprecated As of JDK version 1.1 replaced by dispatchEvent(AWTEvent). */
+    @Deprecated
+    boolean postEvent(Event event);
 }

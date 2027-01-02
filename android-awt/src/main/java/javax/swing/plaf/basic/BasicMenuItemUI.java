@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,6 +22,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package javax.swing.plaf.basic;
 
 import java.awt.Color;
@@ -30,6 +31,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
@@ -37,14 +39,15 @@ import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
-import javax.swing.AbstractAction;
-import javax.swing.ActionMap;
+
 import javax.swing.ButtonModel;
 import javax.swing.Icon;
 import javax.swing.InputMap;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.LookAndFeel;
 import javax.swing.MenuElement;
@@ -53,28 +56,32 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.event.MenuDragMouseEvent;
 import javax.swing.event.MenuDragMouseListener;
-import javax.swing.event.MenuKeyEvent;
 import javax.swing.event.MenuKeyListener;
+
 import javax.swing.event.MouseInputListener;
-import javax.swing.plaf.ActionMapUIResource;
 import javax.swing.plaf.ComponentInputMapUIResource;
 import javax.swing.plaf.ComponentUI;
 import javax.swing.plaf.MenuItemUI;
 import javax.swing.plaf.UIResource;
+import javax.swing.text.View;
+
+import com.sun.java.swing.SwingUtilities3;
+import sun.swing.MenuItemCheckIconFactory;
+import sun.swing.MenuItemLayoutHelper;
+import sun.swing.SwingUtilities2;
+import sun.swing.UIAction;
+
 
 /**
  * BasicMenuItem implementation
- *
- * <p>Android port: the item keeps its host-painted look ({@link #paint} and
- * {@link #getPreferredMenuItemSize} hand back to the component's default painting and
- * measuring); the 8u mouse, menu-drag, accelerator and selection-path behaviour is kept.
  *
  * @author Georges Saab
  * @author David Karlton
  * @author Arnaud Weber
  * @author Fredrik Lagerblad
  */
-public class BasicMenuItemUI extends MenuItemUI {
+public class BasicMenuItemUI extends MenuItemUI
+{
     protected JMenuItem menuItem = null;
     protected Color selectionBackground;
     protected Color selectionForeground;
@@ -113,10 +120,17 @@ public class BasicMenuItemUI extends MenuItemUI {
 
     protected boolean oldBorderPainted;
 
-    /** Used for accelerator binding, lazily created. */
-    InputMap windowInputMap;
+    /* diagnostic aids -- should be false for production builds. */
+    private static final boolean TRACE =   false; // trace creates and disposes
 
-    private static final String DO_CLICK = "doClick";
+    private static final boolean VERBOSE = false; // show reuse hits/misses
+    private static final boolean DEBUG =   false;  // show bad params, misc.
+
+    static void loadActionMap(LazyActionMap map) {
+        // NOTE: BasicMenuUI also calls into this method.
+        map.put(new Actions(Actions.CLICK));
+        BasicLookAndFeel.installAudioActionMap(map);
+    }
 
     public static ComponentUI createUI(JComponent c) {
         return new BasicMenuItemUI();
@@ -131,6 +145,7 @@ public class BasicMenuItemUI extends MenuItemUI {
         installKeyboardActions();
     }
 
+
     protected void installDefaults() {
         String prefix = getPropertyPrefix();
 
@@ -144,11 +159,12 @@ public class BasicMenuItemUI extends MenuItemUI {
         Object opaque = UIManager.get(getPropertyPrefix() + ".opaque");
         if (opaque != null) {
             LookAndFeel.installProperty(menuItem, "opaque", opaque);
-        } else {
+        }
+        else {
             LookAndFeel.installProperty(menuItem, "opaque", Boolean.TRUE);
         }
-        if (menuItem.getMargin() == null
-                || (menuItem.getMargin() instanceof UIResource)) {
+        if(menuItem.getMargin() == null ||
+           (menuItem.getMargin() instanceof UIResource)) {
             menuItem.setMargin(UIManager.getInsets(prefix + ".margin"));
         }
 
@@ -158,47 +174,45 @@ public class BasicMenuItemUI extends MenuItemUI {
         LookAndFeel.installBorder(menuItem, prefix + ".border");
         oldBorderPainted = menuItem.isBorderPainted();
         LookAndFeel.installProperty(menuItem, "borderPainted",
-                UIManager.getBoolean(prefix + ".borderPainted"));
+                                    UIManager.getBoolean(prefix + ".borderPainted"));
         LookAndFeel.installColorsAndFont(menuItem,
-                prefix + ".background",
-                prefix + ".foreground",
-                prefix + ".font");
+                                         prefix + ".background",
+                                         prefix + ".foreground",
+                                         prefix + ".font");
 
         // MenuItem specific defaults
-        if (selectionBackground == null
-                || selectionBackground instanceof UIResource) {
+        if (selectionBackground == null ||
+            selectionBackground instanceof UIResource) {
             selectionBackground =
                 UIManager.getColor(prefix + ".selectionBackground");
         }
-        if (selectionForeground == null
-                || selectionForeground instanceof UIResource) {
+        if (selectionForeground == null ||
+            selectionForeground instanceof UIResource) {
             selectionForeground =
                 UIManager.getColor(prefix + ".selectionForeground");
         }
-        if (disabledForeground == null
-                || disabledForeground instanceof UIResource) {
+        if (disabledForeground == null ||
+            disabledForeground instanceof UIResource) {
             disabledForeground =
                 UIManager.getColor(prefix + ".disabledForeground");
         }
-        if (acceleratorForeground == null
-                || acceleratorForeground instanceof UIResource) {
+        if (acceleratorForeground == null ||
+            acceleratorForeground instanceof UIResource) {
             acceleratorForeground =
                 UIManager.getColor(prefix + ".acceleratorForeground");
         }
-        if (acceleratorSelectionForeground == null
-                || acceleratorSelectionForeground instanceof UIResource) {
+        if (acceleratorSelectionForeground == null ||
+            acceleratorSelectionForeground instanceof UIResource) {
             acceleratorSelectionForeground =
                 UIManager.getColor(prefix + ".acceleratorSelectionForeground");
         }
         // Get accelerator delimiter
         acceleratorDelimiter =
             UIManager.getString("MenuItem.acceleratorDelimiter");
-        if (acceleratorDelimiter == null) {
-            acceleratorDelimiter = "+";
-        }
+        if (acceleratorDelimiter == null) { acceleratorDelimiter = "+"; }
         // Icons
-        if (arrowIcon == null
-                || arrowIcon instanceof UIResource) {
+        if (arrowIcon == null ||
+            arrowIcon instanceof UIResource) {
             arrowIcon = UIManager.getIcon(prefix + ".arrowIcon");
         }
         updateCheckIcon();
@@ -210,16 +224,32 @@ public class BasicMenuItemUI extends MenuItemUI {
     private void updateCheckIcon() {
         String prefix = getPropertyPrefix();
 
-        if (checkIcon == null
-                || checkIcon instanceof UIResource) {
+        if (checkIcon == null ||
+            checkIcon instanceof UIResource) {
             checkIcon = UIManager.getIcon(prefix + ".checkIcon");
+            //In case of column layout, .checkIconFactory is defined for this UI,
+            //the icon is compatible with it and useCheckAndArrow() is true,
+            //then the icon is handled by the checkIcon.
+            boolean isColumnLayout = MenuItemLayoutHelper.isColumnLayout(
+                    BasicGraphicsUtils.isLeftToRight(menuItem), menuItem);
+            if (isColumnLayout) {
+                MenuItemCheckIconFactory iconFactory =
+                        (MenuItemCheckIconFactory) UIManager.get(prefix
+                                + ".checkIconFactory");
+                if (iconFactory != null
+                        && MenuItemLayoutHelper.useCheckAndArrow(menuItem)
+                        && iconFactory.isCompatible(checkIcon, prefix)) {
+                    checkIcon = iconFactory.getIcon(menuItem);
+                }
+            }
         }
     }
 
     /**
      * @since 1.3
      */
-    protected void installComponents(JMenuItem menuItem) {
+    protected void installComponents(JMenuItem menuItem){
+        BasicHTML.updateRenderer(menuItem, menuItem.getText());
     }
 
     protected String getPropertyPrefix() {
@@ -243,51 +273,42 @@ public class BasicMenuItemUI extends MenuItemUI {
     }
 
     protected void installKeyboardActions() {
-        ActionMap map = new ActionMapUIResource();
-        map.put(DO_CLICK, new Actions(DO_CLICK));
-        SwingUtilities.replaceUIActionMap(menuItem, map);
+        installLazyActionMap();
         updateAcceleratorBinding();
     }
 
+    void installLazyActionMap() {
+        LazyActionMap.installLazyActionMap(menuItem, BasicMenuItemUI.class,
+                                           getPropertyPrefix() + ".actionMap");
+    }
+
     public void uninstallUI(JComponent c) {
-        menuItem = (JMenuItem) c;
+        menuItem = (JMenuItem)c;
         uninstallDefaults();
         uninstallComponents(menuItem);
         uninstallListeners();
         uninstallKeyboardActions();
-        // Remove the textWidth and accWidth values from the parent's Client Properties.
-        java.awt.Container parent = menuItem.getParent();
-        if ((parent != null && parent instanceof JComponent)
-                && !(menuItem instanceof JMenu && ((JMenu) menuItem).isTopLevelMenu())) {
-            JComponent p = (JComponent) parent;
-            p.putClientProperty(BasicMenuItemUI.MAX_TEXT_WIDTH, null);
-            p.putClientProperty(BasicMenuItemUI.MAX_ACC_WIDTH, null);
-        }
+        MenuItemLayoutHelper.clearUsedParentClientProperties(menuItem);
         menuItem = null;
     }
 
-    // 8u keeps these keys in sun.swing.MenuItemLayoutHelper; the popup caches column widths there.
-    private static final Object MAX_TEXT_WIDTH = "maxTextWidth";
-    private static final Object MAX_ACC_WIDTH = "maxAccWidth";
 
     protected void uninstallDefaults() {
         LookAndFeel.uninstallBorder(menuItem);
         LookAndFeel.installProperty(menuItem, "borderPainted", oldBorderPainted);
-        if (menuItem.getMargin() instanceof UIResource) {
+        if (menuItem.getMargin() instanceof UIResource)
             menuItem.setMargin(null);
-        }
-        if (arrowIcon instanceof UIResource) {
+        if (arrowIcon instanceof UIResource)
             arrowIcon = null;
-        }
-        if (checkIcon instanceof UIResource) {
+        if (checkIcon instanceof UIResource)
             checkIcon = null;
-        }
     }
 
     /**
      * @since 1.3
      */
-    protected void uninstallComponents(JMenuItem menuItem) {
+    protected void uninstallComponents(JMenuItem menuItem){
+        BasicHTML.updateRenderer(menuItem, "");
     }
 
     protected void uninstallListeners() {
@@ -357,10 +378,11 @@ public class BasicMenuItemUI extends MenuItemUI {
         return null;
     }
 
+    @SuppressWarnings("deprecation")
     void updateAcceleratorBinding() {
         KeyStroke accelerator = menuItem.getAccelerator();
         InputMap windowInputMap = SwingUtilities.getUIInputMap(
-                menuItem, JComponent.WHEN_IN_FOCUSED_WINDOW);
+                       menuItem, JComponent.WHEN_IN_FOCUSED_WINDOW);
 
         if (windowInputMap != null) {
             windowInputMap.clear();
@@ -372,12 +394,57 @@ public class BasicMenuItemUI extends MenuItemUI {
                 SwingUtilities.replaceUIInputMap(menuItem,
                            JComponent.WHEN_IN_FOCUSED_WINDOW, windowInputMap);
             }
-            windowInputMap.put(accelerator, DO_CLICK);
+            windowInputMap.put(accelerator, "doClick");
+
+            int modifiers = accelerator.getModifiers();
+            if (((modifiers & InputEvent.ALT_DOWN_MASK) != 0) &&
+                    ((modifiers & InputEvent.ALT_GRAPH_DOWN_MASK) != 0)) {
+                //When both ALT and ALT_GRAPH are set, add the ALT only
+                // modifier keystroke which is used for left ALT key.
+                // Unsetting the ALT_GRAPH will do that as ALT is already set
+                modifiers &= ~InputEvent.ALT_GRAPH_DOWN_MASK;
+                modifiers &= ~InputEvent.ALT_GRAPH_MASK;
+                KeyStroke keyStroke = KeyStroke.getKeyStroke(accelerator.getKeyCode(),
+                        modifiers, accelerator.isOnKeyRelease());
+                windowInputMap.put(keyStroke, "doClick");
+            } else if (((modifiers & InputEvent.ALT_DOWN_MASK) != 0) && (
+                    (modifiers & InputEvent.ALT_GRAPH_DOWN_MASK) == 0)) {
+                //When only ALT modifier is set, add the ALT + ALT_GRAPH
+                // modifier keystroke which is used for right ALT key
+                modifiers |= InputEvent.ALT_GRAPH_DOWN_MASK;
+                KeyStroke keyStroke = KeyStroke.getKeyStroke(accelerator.getKeyCode(),
+                        modifiers, accelerator.isOnKeyRelease());
+                windowInputMap.put(keyStroke, "doClick");
+            } else if ((modifiers & InputEvent.ALT_GRAPH_DOWN_MASK) != 0) {
+                //When only ALT_GRAPH is set, remove the ALT_GRAPH only
+                // modifier and add the ALT and ALT+ALT_GRAPH modifiers
+                // keystroke which are used for left ALT key and right ALT
+                // respectively
+                modifiers &= ~InputEvent.ALT_GRAPH_DOWN_MASK;
+                modifiers &= ~InputEvent.ALT_GRAPH_MASK;
+
+                modifiers |= InputEvent.ALT_DOWN_MASK;
+                KeyStroke keyStroke = KeyStroke.getKeyStroke(accelerator.getKeyCode(),
+                        modifiers, accelerator.isOnKeyRelease());
+                windowInputMap.put(keyStroke, "doClick");
+
+                //Add ALT+ALT_GRAPH modifier which is used for right ALT key
+                modifiers |= InputEvent.ALT_GRAPH_DOWN_MASK;
+                keyStroke = KeyStroke.getKeyStroke(accelerator.getKeyCode(),
+                        modifiers, accelerator.isOnKeyRelease());
+                windowInputMap.put(keyStroke, "doClick");
+            }
         }
     }
 
     public Dimension getMinimumSize(JComponent c) {
-        return getPreferredSize(c);
+        Dimension d = null;
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            d = getPreferredSize(c);
+            d.width -= v.getPreferredSpan(View.X_AXIS) - v.getMinimumSpan(View.X_AXIS);
+        }
+        return d;
     }
 
     public Dimension getPreferredSize(JComponent c) {
@@ -388,15 +455,94 @@ public class BasicMenuItemUI extends MenuItemUI {
     }
 
     public Dimension getMaximumSize(JComponent c) {
-        return getPreferredSize(c);
+        Dimension d = null;
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            d = getPreferredSize(c);
+            d.width += v.getMaximumSpan(View.X_AXIS) - v.getPreferredSpan(View.X_AXIS);
+        }
+        return d;
     }
 
-    /** The host lays out icon, text, accelerator and arrow columns for the item. */
     protected Dimension getPreferredMenuItemSize(JComponent c,
                                                  Icon checkIcon,
                                                  Icon arrowIcon,
                                                  int defaultTextIconGap) {
-        return c.hostDefaultPreferredSize();
+
+        // The method also determines the preferred width of the
+        // parent popup menu (through DefaultMenuLayout class).
+        // The menu width equals to the maximal width
+        // among child menu items.
+
+        // Menu item width will be a sum of the widest check icon, label,
+        // arrow icon and accelerator text among neighbor menu items.
+        // For the latest menu item we will know the maximal widths exactly.
+        // It will be the widest menu item and it will determine
+        // the width of the parent popup menu.
+
+        // !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+        // There is a conceptual problem: if user sets preferred size manually
+        // for a menu item, this method won't be called for it
+        // (see JComponent.getPreferredSize()),
+        // maximal widths won't be calculated, other menu items won't be able
+        // to take them into account and will be layouted in such a way,
+        // as there is no the item with manual preferred size.
+        // But after the first paint() method call, all maximal widths
+        // will be correctly calculated and layout of some menu items
+        // can be changed. For example, it can cause a shift of
+        // the icon and text when user points a menu item by mouse.
+
+        JMenuItem mi = (JMenuItem) c;
+        MenuItemLayoutHelper lh = new MenuItemLayoutHelper(mi, checkIcon,
+                arrowIcon, MenuItemLayoutHelper.createMaxRect(), defaultTextIconGap,
+                acceleratorDelimiter, BasicGraphicsUtils.isLeftToRight(mi),
+                mi.getFont(), acceleratorFont,
+                MenuItemLayoutHelper.useCheckAndArrow(menuItem),
+                getPropertyPrefix());
+
+        Dimension result = new Dimension();
+
+        // Calculate the result width
+        result.width = lh.getLeadingGap();
+        MenuItemLayoutHelper.addMaxWidth(lh.getCheckSize(),
+                lh.getAfterCheckIconGap(), result);
+        // Take into account mimimal text offset.
+        if ((!lh.isTopLevelMenu())
+                && (lh.getMinTextOffset() > 0)
+                && (result.width < lh.getMinTextOffset())) {
+            result.width = lh.getMinTextOffset();
+        }
+        MenuItemLayoutHelper.addMaxWidth(lh.getLabelSize(), lh.getGap(), result);
+        MenuItemLayoutHelper.addMaxWidth(lh.getAccSize(), lh.getGap(), result);
+        MenuItemLayoutHelper.addMaxWidth(lh.getArrowSize(), lh.getGap(), result);
+
+        // Calculate the result height
+        result.height = MenuItemLayoutHelper.max(lh.getCheckSize().getHeight(),
+                lh.getLabelSize().getHeight(), lh.getAccSize().getHeight(),
+                lh.getArrowSize().getHeight());
+
+        // Take into account menu item insets
+        Insets insets = lh.getMenuItem().getInsets();
+        if(insets != null) {
+            result.width += insets.left + insets.right;
+            result.height += insets.top + insets.bottom;
+        }
+
+        // if the width is even, bump it up one. This is critical
+        // for the focus dash line to draw properly
+        if(result.width%2 == 0) {
+            result.width++;
+        }
+
+        // if the height is even, bump it up one. This is critical
+        // for the text to center properly
+        if(result.height%2 == 0
+                && Boolean.TRUE !=
+                    UIManager.get(getPropertyPrefix() + ".evenHeight")) {
+            result.height++;
+        }
+
+        return result;
     }
 
     /**
@@ -415,12 +561,79 @@ public class BasicMenuItemUI extends MenuItemUI {
                       defaultTextIconGap);
     }
 
-    /** The host paints the item, its check and arrow icons and its accelerator. */
     protected void paintMenuItem(Graphics g, JComponent c,
                                      Icon checkIcon, Icon arrowIcon,
                                      Color background, Color foreground,
                                      int defaultTextIconGap) {
-        c.hostPaintDefaultComponent(g);
+        // Save original graphics font and color
+        Font holdf = g.getFont();
+        Color holdc = g.getColor();
+
+        JMenuItem mi = (JMenuItem) c;
+        g.setFont(mi.getFont());
+
+        Rectangle viewRect = new Rectangle(0, 0, mi.getWidth(), mi.getHeight());
+        applyInsets(viewRect, mi.getInsets());
+
+        MenuItemLayoutHelper lh = new MenuItemLayoutHelper(mi, checkIcon,
+                arrowIcon, viewRect, defaultTextIconGap, acceleratorDelimiter,
+                BasicGraphicsUtils.isLeftToRight(mi), mi.getFont(),
+                acceleratorFont, MenuItemLayoutHelper.useCheckAndArrow(menuItem),
+                getPropertyPrefix());
+        MenuItemLayoutHelper.LayoutResult lr = lh.layoutMenuItem();
+
+        paintBackground(g, mi, background);
+        paintCheckIcon(g, lh, lr, holdc, foreground);
+        paintIcon(g, lh, lr, holdc);
+        paintText(g, lh, lr);
+        paintAccText(g, lh, lr);
+        paintArrowIcon(g, lh, lr, foreground);
+
+        // Restore original graphics font and color
+        g.setColor(holdc);
+        g.setFont(holdf);
+    }
+
+    private void paintIcon(Graphics g, MenuItemLayoutHelper lh,
+                           MenuItemLayoutHelper.LayoutResult lr, Color holdc) {
+        SwingUtilities3.paintIcon(g, lh, lr, holdc);
+    }
+
+    private void paintCheckIcon(Graphics g, MenuItemLayoutHelper lh,
+                                MenuItemLayoutHelper.LayoutResult lr,
+                                Color holdc, Color foreground) {
+        SwingUtilities3.paintCheckIcon(g, lh, lr, holdc, foreground);
+    }
+
+    private void paintAccText(Graphics g, MenuItemLayoutHelper lh,
+                              MenuItemLayoutHelper.LayoutResult lr) {
+        SwingUtilities3.paintAccText(g, lh, lr,
+                                     disabledForeground,
+                                     acceleratorSelectionForeground,
+                                     acceleratorForeground);
+    }
+
+    private void paintText(Graphics g, MenuItemLayoutHelper lh,
+                           MenuItemLayoutHelper.LayoutResult lr) {
+        if (!lh.getText().equals("")) {
+            if (lh.getHtmlView() != null) {
+                // Text is HTML
+                lh.getHtmlView().paint(g, lr.getTextRect());
+            } else {
+                // Text isn't HTML
+                paintText(g, lh.getMenuItem(), lr.getTextRect(), lh.getText());
+            }
+        }
+    }
+
+    private void paintArrowIcon(Graphics g, MenuItemLayoutHelper lh,
+                                MenuItemLayoutHelper.LayoutResult lr,
+                                Color foreground) {
+        SwingUtilities3.paintArrowIcon(g, lh, lr, foreground);
+    }
+
+    private void applyInsets(Rectangle rect, Insets insets) {
+        SwingUtilities3.applyInsets(rect, insets);
     }
 
     /**
@@ -437,19 +650,20 @@ public class BasicMenuItemUI extends MenuItemUI {
         int menuWidth = menuItem.getWidth();
         int menuHeight = menuItem.getHeight();
 
-        if (menuItem.isOpaque()) {
-            if (model.isArmed() || (menuItem instanceof JMenu && model.isSelected())) {
+        if(menuItem.isOpaque()) {
+            if (model.isArmed()|| (menuItem instanceof JMenu && model.isSelected())) {
                 g.setColor(bgColor);
-                g.fillRect(0, 0, menuWidth, menuHeight);
+                g.fillRect(0,0, menuWidth, menuHeight);
             } else {
                 g.setColor(menuItem.getBackground());
-                g.fillRect(0, 0, menuWidth, menuHeight);
+                g.fillRect(0,0, menuWidth, menuHeight);
             }
             g.setColor(oldColor);
-        } else if (model.isArmed() || (menuItem instanceof JMenu
-                                       && model.isSelected())) {
+        }
+        else if (model.isArmed() || (menuItem instanceof JMenu &&
+                                     model.isSelected())) {
             g.setColor(bgColor);
-            g.fillRect(0, 0, menuWidth, menuHeight);
+            g.fillRect(0,0, menuWidth, menuHeight);
             g.setColor(oldColor);
         }
     }
@@ -465,59 +679,45 @@ public class BasicMenuItemUI extends MenuItemUI {
      */
     protected void paintText(Graphics g, JMenuItem menuItem, Rectangle textRect, String text) {
         ButtonModel model = menuItem.getModel();
-        FontMetrics fm = g.getFontMetrics(menuItem.getFont());
+        FontMetrics fm = SwingUtilities2.getFontMetrics(menuItem, g);
         int mnemIndex = menuItem.getDisplayedMnemonicIndex();
 
-        if (!model.isEnabled()) {
+        if(!model.isEnabled()) {
             // *** paint the text disabled
-            if (UIManager.get("MenuItem.disabledForeground") instanceof Color) {
-                g.setColor(UIManager.getColor("MenuItem.disabledForeground"));
-                drawStringUnderlineCharAt(g, fm, text, mnemIndex,
-                        textRect.x, textRect.y + fm.getAscent());
+            if ( UIManager.get("MenuItem.disabledForeground") instanceof Color ) {
+                g.setColor( UIManager.getColor("MenuItem.disabledForeground") );
+                SwingUtilities2.drawStringUnderlineCharAt(menuItem, g,text,
+                          mnemIndex, textRect.x,  textRect.y + fm.getAscent());
             } else {
                 g.setColor(menuItem.getBackground().brighter());
-                drawStringUnderlineCharAt(g, fm, text, mnemIndex,
-                        textRect.x, textRect.y + fm.getAscent());
+                SwingUtilities2.drawStringUnderlineCharAt(menuItem, g, text,
+                           mnemIndex, textRect.x, textRect.y + fm.getAscent());
                 g.setColor(menuItem.getBackground().darker());
-                drawStringUnderlineCharAt(g, fm, text, mnemIndex,
-                        textRect.x - 1, textRect.y + fm.getAscent() - 1);
+                SwingUtilities2.drawStringUnderlineCharAt(menuItem, g,text,
+                           mnemIndex,  textRect.x - 1, textRect.y +
+                           fm.getAscent() - 1);
             }
         } else {
             // *** paint the text normally
-            if (model.isArmed() || (menuItem instanceof JMenu && model.isSelected())) {
+            if (model.isArmed()|| (menuItem instanceof JMenu && model.isSelected())) {
                 g.setColor(selectionForeground); // Uses protected field.
             }
-            drawStringUnderlineCharAt(g, fm, text, mnemIndex,
-                    textRect.x, textRect.y + fm.getAscent());
-        }
-    }
-
-    /** SwingUtilities2.drawStringUnderlineCharAt: the string, then a one-pixel underline. */
-    static void drawStringUnderlineCharAt(Graphics g, FontMetrics fm, String text,
-                                          int underlinedIndex, int x, int y) {
-        if (text == null || text.length() <= 0) {
-            return;
-        }
-        g.drawString(text, x, y);
-        if (underlinedIndex >= 0 && underlinedIndex < text.length()) {
-            int underlineRectX = x + fm.stringWidth(text.substring(0, underlinedIndex));
-            int underlineRectWidth = fm.charWidth(text.charAt(underlinedIndex));
-            g.fillRect(underlineRectX, y + 1, underlineRectWidth, 1);
+            SwingUtilities2.drawStringUnderlineCharAt(menuItem, g,text,
+                           mnemIndex, textRect.x, textRect.y + fm.getAscent());
         }
     }
 
     public MenuElement[] getPath() {
         MenuSelectionManager m = MenuSelectionManager.defaultManager();
-        MenuElement[] oldPath = m.getSelectedPath();
-        MenuElement[] newPath;
+        MenuElement oldPath[] = m.getSelectedPath();
+        MenuElement newPath[];
         int i = oldPath.length;
-        if (i == 0) {
+        if (i == 0)
             return new MenuElement[0];
-        }
         Component parent = menuItem.getParent();
-        if (oldPath[i - 1].getComponent() == parent) {
+        if (oldPath[i-1].getComponent() == parent) {
             // The parent popup menu is the last so far
-            newPath = new MenuElement[i + 1];
+            newPath = new MenuElement[i+1];
             System.arraycopy(oldPath, 0, newPath, 0, i);
             newPath[i] = menuItem;
         } else {
@@ -528,43 +728,43 @@ public class BasicMenuItemUI extends MenuItemUI {
             // selection until you find the parent popup menu,
             // then copy up to that and add yourself...
             int j;
-            for (j = oldPath.length - 1; j >= 0; j--) {
-                if (oldPath[j].getComponent() == parent) {
+            for (j = oldPath.length-1; j >= 0; j--) {
+                if (oldPath[j].getComponent() == parent)
                     break;
-                }
             }
-            newPath = new MenuElement[j + 2];
-            System.arraycopy(oldPath, 0, newPath, 0, j + 1);
-            newPath[j + 1] = menuItem;
+            newPath = new MenuElement[j+2];
+            System.arraycopy(oldPath, 0, newPath, 0, j+1);
+            newPath[j+1] = menuItem;
+            /*
+            System.out.println("Sibling condition -- ");
+            System.out.println("Old array : ");
+            printMenuElementArray(oldPath, false);
+            System.out.println("New array : ");
+            printMenuElementArray(newPath, false);
+            */
         }
         return newPath;
     }
 
-    /**
-     * Call this method when a menu item is to be activated.
-     * This method handles some of the details of menu item activation
-     * such as clearing the selected path and messaging the
-     * JMenuItem's doClick() method.
-     *
-     * @param msm  A MenuSelectionManager. The visual feedback and
-     *             internal bookkeeping tasks are delegated to
-     *             this MenuSelectionManager. If <code>null</code> is
-     *             passed as this argument, the
-     *             <code>MenuSelectionManager.defaultManager</code> is
-     *             used.
-     * @see MenuSelectionManager
-     * @see JMenuItem#doClick(int)
-     * @since 1.4
-     */
-    protected void doClick(MenuSelectionManager msm) {
-        // Visual feedback
-        if (msm == null) {
-            msm = MenuSelectionManager.defaultManager();
+    void printMenuElementArray(MenuElement path[], boolean dumpStack) {
+        System.out.println("Path is(");
+        int i, j;
+        for(i=0,j=path.length; i<j ;i++){
+            for (int k=0; k<=i; k++)
+                System.out.print("  ");
+            MenuElement me = path[i];
+            if(me instanceof JMenuItem)
+                System.out.println(((JMenuItem)me).getText() + ", ");
+            else if (me == null)
+                System.out.println("NULL , ");
+            else
+                System.out.println("" + me + ", ");
         }
-        msm.clearSelectedPath();
-        menuItem.doClick(0);
-    }
+        System.out.println(")");
 
+        if (dumpStack == true)
+            Thread.dumpStack();
+    }
     protected class MouseInputHandler implements MouseInputListener {
         // NOTE: This class exists only for backward compatibility. All
         // its functionality has been moved into Handler. If you need to add
@@ -594,20 +794,89 @@ public class BasicMenuItemUI extends MenuItemUI {
         }
     }
 
-    private static class Actions extends AbstractAction {
+
+    private static class Actions extends UIAction {
+        private static final String CLICK = "doClick";
+
         Actions(String key) {
             super(key);
         }
 
         public void actionPerformed(ActionEvent e) {
-            JMenuItem mi = (JMenuItem) e.getSource();
+            JMenuItem mi = (JMenuItem)e.getSource();
             MenuSelectionManager.defaultManager().clearSelectedPath();
             mi.doClick();
         }
     }
 
+    /** jdk17u: the "doNotCloseOnMouseClick" defaults keep the menu open for its check and radio items. */
+    boolean doNotCloseOnMouseClick() {
+        if (menuItem instanceof JCheckBoxMenuItem) {
+            return SwingUtilities2.getBoolean(menuItem, "CheckBoxMenuItem.doNotCloseOnMouseClick");
+        } else if (menuItem instanceof JRadioButtonMenuItem) {
+            return SwingUtilities2.getBoolean(menuItem, "RadioButtonMenuItem.doNotCloseOnMouseClick");
+        }
+        return false;
+    }
+
+    /**
+     * Call this method when a menu item is to be activated.
+     * This method handles some of the details of menu item activation
+     * such as clearing the selected path and messaging the
+     * JMenuItem's doClick() method.
+     *
+     * @param msm  A MenuSelectionManager. The visual feedback and
+     *             internal bookkeeping tasks are delegated to
+     *             this MenuSelectionManager. If <code>null</code> is
+     *             passed as this argument, the
+     *             <code>MenuSelectionManager.defaultManager</code> is
+     *             used.
+     * @see MenuSelectionManager
+     * @see JMenuItem#doClick(int)
+     * @since 1.4
+     */
+    protected void doClick(MenuSelectionManager msm) {
+        // Auditory cue
+        if (! isInternalFrameSystemMenu()) {
+            BasicLookAndFeel.playSound(menuItem, getPropertyPrefix() +
+                                       ".commandSound");
+        }
+        // Visual feedback
+        if (!doNotCloseOnMouseClick()) {
+            if (msm == null) {
+                msm = MenuSelectionManager.defaultManager();
+            }
+            msm.clearSelectedPath();
+        }
+        menuItem.doClick(0);
+    }
+
+    /**
+     * This is to see if the menu item in question is part of the
+     * system menu on an internal frame.
+     * The Strings that are being checked can be found in
+     * MetalInternalFrameTitlePaneUI.java,
+     * WindowsInternalFrameTitlePaneUI.java, and
+     * MotifInternalFrameTitlePaneUI.java.
+     *
+     * @since 1.4
+     */
+    private boolean isInternalFrameSystemMenu() {
+        String actionCommand = menuItem.getActionCommand();
+        if ((actionCommand == "Close") ||
+            (actionCommand == "Minimize") ||
+            (actionCommand == "Restore") ||
+            (actionCommand == "Maximize")) {
+          return true;
+        } else {
+          return false;
+        }
+    }
+
+
+    // BasicMenuUI subclasses this.
     class Handler implements MenuDragMouseListener,
-                             MouseInputListener, PropertyChangeListener {
+                          MouseInputListener, PropertyChangeListener {
         //
         // MouseInputListener
         //
@@ -621,8 +890,8 @@ public class BasicMenuItemUI extends MenuItemUI {
             MenuSelectionManager manager =
                 MenuSelectionManager.defaultManager();
             Point p = e.getPoint();
-            if (p.x >= 0 && p.x < menuItem.getWidth()
-                    && p.y >= 0 && p.y < menuItem.getHeight()) {
+            if(p.x >= 0 && p.x < menuItem.getWidth() &&
+               p.y >= 0 && p.y < menuItem.getHeight()) {
                 doClick(manager);
             } else {
                 manager.processMouseEvent(e);
@@ -632,32 +901,32 @@ public class BasicMenuItemUI extends MenuItemUI {
             MenuSelectionManager manager = MenuSelectionManager.defaultManager();
             int modifiers = e.getModifiers();
             // 4188027: drag enter/exit added in JDK 1.1.7A, JDK1.2
-            if ((modifiers & (InputEvent.BUTTON1_MASK
-                    | InputEvent.BUTTON2_MASK | InputEvent.BUTTON3_MASK)) != 0) {
+            if ((modifiers & (InputEvent.BUTTON1_MASK |
+                              InputEvent.BUTTON2_MASK | InputEvent.BUTTON3_MASK)) !=0 ) {
                 MenuSelectionManager.defaultManager().processMouseEvent(e);
             } else {
-                manager.setSelectedPath(getPath());
-            }
+            manager.setSelectedPath(getPath());
+             }
         }
         public void mouseExited(MouseEvent e) {
             MenuSelectionManager manager = MenuSelectionManager.defaultManager();
 
             int modifiers = e.getModifiers();
             // 4188027: drag enter/exit added in JDK 1.1.7A, JDK1.2
-            if ((modifiers & (InputEvent.BUTTON1_MASK
-                    | InputEvent.BUTTON2_MASK | InputEvent.BUTTON3_MASK)) != 0) {
+            if ((modifiers & (InputEvent.BUTTON1_MASK |
+                              InputEvent.BUTTON2_MASK | InputEvent.BUTTON3_MASK)) !=0 ) {
                 MenuSelectionManager.defaultManager().processMouseEvent(e);
             } else {
-                MenuElement[] path = manager.getSelectedPath();
-                if (path.length > 1 && path[path.length - 1] == menuItem) {
-                    MenuElement[] newPath = new MenuElement[path.length - 1];
-                    int i, c;
-                    for (i = 0, c = path.length - 1; i < c; i++) {
+
+                MenuElement path[] = manager.getSelectedPath();
+                if (path.length > 1 && path[path.length-1] == menuItem) {
+                    MenuElement newPath[] = new MenuElement[path.length-1];
+                    int i,c;
+                    for(i=0,c=path.length-1;i<c;i++)
                         newPath[i] = path[i];
-                    }
                     manager.setSelectedPath(newPath);
                 }
-            }
+                }
         }
 
         public void mouseDragged(MouseEvent e) {
@@ -671,12 +940,12 @@ public class BasicMenuItemUI extends MenuItemUI {
         //
         public void menuDragMouseEntered(MenuDragMouseEvent e) {
             MenuSelectionManager manager = e.getMenuSelectionManager();
-            MenuElement[] path = e.getPath();
+            MenuElement path[] = e.getPath();
             manager.setSelectedPath(path);
         }
         public void menuDragMouseDragged(MenuDragMouseEvent e) {
             MenuSelectionManager manager = e.getMenuSelectionManager();
-            MenuElement[] path = e.getPath();
+            MenuElement path[] = e.getPath();
             manager.setSelectedPath(path);
         }
         public void menuDragMouseExited(MenuDragMouseEvent e) {}
@@ -685,9 +954,10 @@ public class BasicMenuItemUI extends MenuItemUI {
                 return;
             }
             MenuSelectionManager manager = e.getMenuSelectionManager();
+            MenuElement path[] = e.getPath();
             Point p = e.getPoint();
-            if (p.x >= 0 && p.x < menuItem.getWidth()
-                    && p.y >= 0 && p.y < menuItem.getHeight()) {
+            if (p.x >= 0 && p.x < menuItem.getWidth() &&
+                    p.y >= 0 && p.y < menuItem.getHeight()) {
                 doClick(manager);
             } else {
                 manager.clearSelectedPath();
@@ -701,11 +971,21 @@ public class BasicMenuItemUI extends MenuItemUI {
         public void propertyChange(PropertyChangeEvent e) {
             String name = e.getPropertyName();
 
-            if (name == "labelFor" || name == "displayedMnemonic"
-                    || name == "accelerator") {
+            if (name == "labelFor" || name == "displayedMnemonic" ||
+                name == "accelerator") {
                 updateAcceleratorBinding();
-            } else if (name == "iconTextGap") {
-                defaultTextIconGap = ((Number) e.getNewValue()).intValue();
+            } else if (name == "text" || "font" == name ||
+                       "foreground" == name) {
+                // remove the old html view client property if one
+                // existed, and install a new one if the text installed
+                // into the JLabel is html source.
+                JMenuItem lbl = ((JMenuItem) e.getSource());
+                String text = lbl.getText();
+                BasicHTML.updateRenderer(lbl, text);
+            } else if (name  == "iconTextGap") {
+                defaultTextIconGap = ((Number)e.getNewValue()).intValue();
+            } else if (name == "horizontalTextPosition") {
+                updateCheckIcon();
             }
         }
     }

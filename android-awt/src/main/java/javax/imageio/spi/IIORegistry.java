@@ -160,6 +160,9 @@ public final class IIORegistry extends ServiceRegistry {
         "com.sun.imageio.plugins.bmp.BMPImageWriterSpi",
         "com.sun.imageio.plugins.wbmp.WBMPImageReaderSpi",
         "com.sun.imageio.plugins.wbmp.WBMPImageWriterSpi",
+        // JDK 9+ (9): the TIFF plug-in
+        "com.sun.imageio.plugins.tiff.TIFFImageReaderSpi",
+        "com.sun.imageio.plugins.tiff.TIFFImageWriterSpi",
         "com.sun.imageio.plugins.png.PNGImageReaderSpi",
         "com.sun.imageio.plugins.png.PNGImageWriterSpi",
         "com.sun.imageio.plugins.jpeg.JPEGImageReaderSpi",

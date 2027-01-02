@@ -1,32 +1,26 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1998, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package java.awt;
 
@@ -42,69 +36,89 @@ import java.util.Set;
  */
 @net.runelite.awt.ShadowStub("stored but ignored: the Rust rasterizer chooses anti-aliasing and interpolation itself, and Key.isCompatibleValue accepts anything")
 public class RenderingHints implements Map<Object, Object>, Cloneable {
-    public static class Key {
+    public abstract static class Key {
         private final int privateKey;
         protected Key(int privateKey) { this.privateKey = privateKey; }
         public int intKey() { return privateKey; }
-        public boolean isCompatibleValue(Object val) { return true; }
+        public abstract boolean isCompatibleValue(Object val);
         @Override public final int hashCode() { return super.hashCode(); }
         @Override public final boolean equals(Object o) { return this == o; }
     }
 
-    public static final Key KEY_ANTIALIASING = new Key(1);
+    /** One of the keys below: takes the values declared for it, as {@code SunHints.Key} does. */
+    private static final class HintKey extends Key {
+        private final String values;
+        HintKey(int privateKey, String values) { super(privateKey); this.values = values; }
+        @Override public boolean isCompatibleValue(Object val) {
+            if (values == null) { // the LCD contrast
+                return val instanceof Integer && (Integer) val >= 100 && (Integer) val <= 250;
+            }
+            return val instanceof String && ((String) val).startsWith(values);
+        }
+    }
+
+    public static final Key KEY_ANTIALIASING = new HintKey(1, "VALUE_ANTIALIAS_");
     public static final Object VALUE_ANTIALIAS_ON = "VALUE_ANTIALIAS_ON";
     public static final Object VALUE_ANTIALIAS_OFF = "VALUE_ANTIALIAS_OFF";
     public static final Object VALUE_ANTIALIAS_DEFAULT = "VALUE_ANTIALIAS_DEFAULT";
 
-    public static final Key KEY_TEXT_ANTIALIASING = new Key(2);
+    public static final Key KEY_TEXT_ANTIALIASING = new HintKey(2, "VALUE_TEXT_ANTIALIAS_");
     public static final Object VALUE_TEXT_ANTIALIAS_ON = "VALUE_TEXT_ANTIALIAS_ON";
     public static final Object VALUE_TEXT_ANTIALIAS_OFF = "VALUE_TEXT_ANTIALIAS_OFF";
     public static final Object VALUE_TEXT_ANTIALIAS_DEFAULT = "VALUE_TEXT_ANTIALIAS_DEFAULT";
 
-    public static final Key KEY_RENDERING = new Key(3);
+    public static final Key KEY_RENDERING = new HintKey(3, "VALUE_RENDER_");
     public static final Object VALUE_RENDER_SPEED = "VALUE_RENDER_SPEED";
     public static final Object VALUE_RENDER_QUALITY = "VALUE_RENDER_QUALITY";
     public static final Object VALUE_RENDER_DEFAULT = "VALUE_RENDER_DEFAULT";
 
-    public static final Key KEY_INTERPOLATION = new Key(4);
+    public static final Key KEY_INTERPOLATION = new HintKey(4, "VALUE_INTERPOLATION_");
     public static final Object VALUE_INTERPOLATION_NEAREST_NEIGHBOR = "VALUE_INTERPOLATION_NEAREST_NEIGHBOR";
     public static final Object VALUE_INTERPOLATION_BILINEAR = "VALUE_INTERPOLATION_BILINEAR";
     public static final Object VALUE_INTERPOLATION_BICUBIC = "VALUE_INTERPOLATION_BICUBIC";
 
-    public static final Key KEY_ALPHA_INTERPOLATION = new Key(5);
+    public static final Key KEY_ALPHA_INTERPOLATION = new HintKey(5, "VALUE_ALPHA_INTERPOLATION_");
     public static final Object VALUE_ALPHA_INTERPOLATION_SPEED = "VALUE_ALPHA_INTERPOLATION_SPEED";
     public static final Object VALUE_ALPHA_INTERPOLATION_QUALITY = "VALUE_ALPHA_INTERPOLATION_QUALITY";
     public static final Object VALUE_ALPHA_INTERPOLATION_DEFAULT = "VALUE_ALPHA_INTERPOLATION_DEFAULT";
 
-    public static final Key KEY_COLOR_RENDERING = new Key(6);
+    public static final Key KEY_COLOR_RENDERING = new HintKey(6, "VALUE_COLOR_RENDER_");
     public static final Object VALUE_COLOR_RENDER_SPEED = "VALUE_COLOR_RENDER_SPEED";
     public static final Object VALUE_COLOR_RENDER_QUALITY = "VALUE_COLOR_RENDER_QUALITY";
     public static final Object VALUE_COLOR_RENDER_DEFAULT = "VALUE_COLOR_RENDER_DEFAULT";
 
-    public static final Key KEY_DITHERING = new Key(7);
+    public static final Key KEY_DITHERING = new HintKey(7, "VALUE_DITHER_");
     public static final Object VALUE_DITHER_DISABLE = "VALUE_DITHER_DISABLE";
     public static final Object VALUE_DITHER_ENABLE = "VALUE_DITHER_ENABLE";
     public static final Object VALUE_DITHER_DEFAULT = "VALUE_DITHER_DEFAULT";
 
-    public static final Key KEY_FRACTIONALMETRICS = new Key(8);
+    public static final Key KEY_FRACTIONALMETRICS = new HintKey(8, "VALUE_FRACTIONALMETRICS_");
     public static final Object VALUE_FRACTIONALMETRICS_OFF = "VALUE_FRACTIONALMETRICS_OFF";
     public static final Object VALUE_FRACTIONALMETRICS_ON = "VALUE_FRACTIONALMETRICS_ON";
     public static final Object VALUE_FRACTIONALMETRICS_DEFAULT = "VALUE_FRACTIONALMETRICS_DEFAULT";
 
-    public static final Key KEY_STROKE_CONTROL = new Key(9);
+    public static final Key KEY_STROKE_CONTROL = new HintKey(9, "VALUE_STROKE_");
     // VALUE_STROKE_PURE is read by RuneLite's RegenMeterOverlay (and other overlays);
     // a missing constant here crashes the very first render after login.
     public static final Object VALUE_STROKE_NORMALIZE = "VALUE_STROKE_NORMALIZE";
     public static final Object VALUE_STROKE_PURE = "VALUE_STROKE_PURE";
     public static final Object VALUE_STROKE_DEFAULT = "VALUE_STROKE_DEFAULT";
 
-    public static final Key KEY_TEXT_LCD_CONTRAST = new Key(10);
+    public static final Key KEY_TEXT_LCD_CONTRAST = new HintKey(10, null);
 
     public static final Object VALUE_TEXT_ANTIALIAS_GASP = "VALUE_TEXT_ANTIALIAS_GASP";
     public static final Object VALUE_TEXT_ANTIALIAS_LCD_HRGB = "VALUE_TEXT_ANTIALIAS_LCD_HRGB";
     public static final Object VALUE_TEXT_ANTIALIAS_LCD_HBGR = "VALUE_TEXT_ANTIALIAS_LCD_HBGR";
     public static final Object VALUE_TEXT_ANTIALIAS_LCD_VRGB = "VALUE_TEXT_ANTIALIAS_LCD_VRGB";
     public static final Object VALUE_TEXT_ANTIALIAS_LCD_VBGR = "VALUE_TEXT_ANTIALIAS_LCD_VBGR";
+
+    /** Selects the resolution variant of a {@link java.awt.image.MultiResolutionImage}. */
+    // JDK 9+ (9): jdk17u src/java.desktop/share/classes/java/awt/RenderingHints.java
+    public static final Key KEY_RESOLUTION_VARIANT = new HintKey(11, "VALUE_RESOLUTION_VARIANT_");
+    public static final Object VALUE_RESOLUTION_VARIANT_DEFAULT = "VALUE_RESOLUTION_VARIANT_DEFAULT";
+    public static final Object VALUE_RESOLUTION_VARIANT_BASE = "VALUE_RESOLUTION_VARIANT_BASE";
+    public static final Object VALUE_RESOLUTION_VARIANT_SIZE_FIT = "VALUE_RESOLUTION_VARIANT_SIZE_FIT";
+    public static final Object VALUE_RESOLUTION_VARIANT_DPI_FIT = "VALUE_RESOLUTION_VARIANT_DPI_FIT";
 
     private final HashMap<Object, Object> map = new HashMap<>();
 
@@ -122,7 +136,12 @@ public class RenderingHints implements Map<Object, Object>, Cloneable {
     @Override public boolean containsKey(Object key) { return map.containsKey(key); }
     @Override public boolean containsValue(Object value) { return map.containsValue(value); }
     @Override public Object get(Object key) { return map.get(key); }
-    @Override public Object put(Object key, Object value) { return map.put(key, value); }
+    @Override public Object put(Object key, Object value) {
+        if (!((Key) key).isCompatibleValue(value)) {
+            throw new IllegalArgumentException(value + " incompatible with " + key);
+        }
+        return map.put(key, value);
+    }
     @Override public Object remove(Object key) { return map.remove(key); }
     @Override @SuppressWarnings("unchecked")
     public void putAll(Map<?, ?> m) { map.putAll((Map<? extends Object, ? extends Object>) m); }
@@ -139,4 +158,53 @@ public class RenderingHints implements Map<Object, Object>, Cloneable {
     }
 
     @Override public String toString() { return map.toString(); }
+
+    /**
+     * Compares the specified <code>Object</code> with this
+     * <code>RenderingHints</code> for equality.
+     * Returns <code>true</code> if the specified object is also a
+     * <code>Map</code> and the two <code>Map</code> objects represent
+     * the same mappings.  More formally, two <code>Map</code> objects
+     * <code>t1</code> and <code>t2</code> represent the same mappings
+     * if <code>t1.keySet().equals(t2.keySet())</code> and for every
+     * key <code>k</code> in <code>t1.keySet()</code>,
+     * <pre>
+     * (t1.get(k)==null ? t2.get(k)==null : t1.get(k).equals(t2.get(k)))
+     * </pre>.
+     * This ensures that the <code>equals</code> method works properly across
+     * different implementations of the <code>Map</code> interface.
+     *
+     * @param o <code>Object</code> to be compared for equality with
+     * this <code>RenderingHints</code>.
+     * @return <code>true</code> if the specified <code>Object</code>
+     * is equal to this <code>RenderingHints</code>.
+     */
+    public boolean equals(Object o) {
+        if (o instanceof RenderingHints) {
+            return map.equals(((RenderingHints) o).map);
+        } else if (o instanceof Map) {
+            return map.equals(o);
+        }
+        return false;
+    }
+
+    /**
+     * Returns the hash code value for this <code>RenderingHints</code>.
+     * The hash code of a <code>RenderingHints</code> is defined to be
+     * the sum of the hashCodes of each <code>Entry</code> in the
+     * <code>RenderingHints</code> object's entrySet view.  This ensures that
+     * <code>t1.equals(t2)</code> implies that
+     * <code>t1.hashCode()==t2.hashCode()</code> for any two <code>Map</code>
+     * objects <code>t1</code> and <code>t2</code>, as required by the general
+     * contract of <code>Object.hashCode</code>.
+     *
+     * @return the hash code value for this <code>RenderingHints</code>.
+     * @see java.util.Map.Entry#hashCode()
+     * @see Object#hashCode()
+     * @see Object#equals(Object)
+     * @see #equals(Object)
+     */
+    public int hashCode() {
+        return map.hashCode();
+    }
 }

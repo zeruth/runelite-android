@@ -43,6 +43,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
+        // java.net.http is built on java.util.concurrent.Flow, which Android has from API 30. The app
+        // desugars it; saying so here makes the AAR demand that of its consumers, and lint count on it.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     lint {
@@ -69,6 +72,8 @@ val injectedJars = rootProject.fileTree("data") {
 }
 dependencies {
     implementation("androidx.graphics:graphics-path:1.0.1")
+    // The version android/build.gradle.kts packages (coreLibraryVersion).
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     compileOnly(injectedJars)
 }
 

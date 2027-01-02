@@ -82,6 +82,9 @@ def classify(path):
     comment = leading_comment(head)
     if comment and all(m in comment for m in OPENJDK_MARKERS):
         return "openjdk"
+    # A few java.awt.color files of the JDK name Eastman Kodak, in a second comment, and not Oracle.
+    if comment and OPENJDK_MARKERS[1] in comment and "COPYRIGHT (c) Eastman Kodak Company" in head:
+        return "openjdk"
     if comment and all(m in comment for m in PROJECT_MARKERS):
         return "project"
     return "comment" if comment else "none"

@@ -1052,4 +1052,42 @@ public class BasicFileChooserUI extends FileChooserUI {
             return this;
         }
     }
+
+
+    protected class DoubleClickListener extends MouseAdapter {
+        // NOTE: This class exists only for backward compatibility. All
+        // its functionality has been moved into Handler. If you need to add
+        // new functionality add it to the Handler, but make sure this
+        // class calls into the Handler.
+        Handler handler;
+        public  DoubleClickListener(JList list) {
+            handler = new Handler(list);
+        }
+
+        /**
+         * The JList used for representing the files is created by subclasses, but the
+         * selection is monitored in this class.  The TransferHandler installed in the
+         * JFileChooser is also installed in the file list as it is used as the actual
+         * transfer source.  The list is updated on a mouse enter to reflect the current
+         * data transfer state of the file chooser.
+         */
+        public void mouseEntered(MouseEvent e) {
+            handler.mouseEntered(e);
+        }
+
+        public void mouseClicked(MouseEvent e) {
+            handler.mouseClicked(e);
+        }
+    }
+
+
+    protected class SelectionListener implements ListSelectionListener {
+        // NOTE: This class exists only for backward compatibility. All
+        // its functionality has been moved into Handler. If you need to add
+        // new functionality add it to the Handler, but make sure this
+        // class calls into the Handler.
+        public void valueChanged(ListSelectionEvent e) {
+            new Handler(null).valueChanged(e);
+        }
+    }
 }

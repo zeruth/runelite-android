@@ -303,7 +303,7 @@ public class BasicGraphicsUtils
         }
 
         Icon icon = b.getIcon();
-        String text = b.hostDisplayText();
+        String text = b.getText();
 
         Font font = b.getFont();
         FontMetrics fm = b.getFontMetrics(font);

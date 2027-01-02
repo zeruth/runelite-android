@@ -76,7 +76,14 @@ public final class AndroidGlyphFace implements GlyphFace {
     @Override
     public synchronized void advances(char[] text, int start, int count, int contextStart, int contextCount,
                                       boolean rtl, float[] out) {
-        if (count > 0) paint.getTextRunAdvances(text, start, count, contextStart, contextCount, rtl, out, 0);
+        if (count <= 0) return;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            paint.getTextRunAdvances(text, start, count, contextStart, contextCount, rtl, out, 0);
+        } else {
+            // Below Android 10 the call with a context and a direction is not public. This one shapes the
+            // run by itself, so only a cursive script split between two styles measures differently.
+            paint.getTextWidths(text, start, count, out);
+        }
     }
 
     @Override
