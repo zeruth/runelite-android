@@ -589,6 +589,11 @@ private fun GameViewport(modifier: Modifier = Modifier) {
         // and the SurfaceView's last EGL frame stays hidden.
         val rect = canvasRect
         val density = LocalDensity.current
+        if (rect != null && boxSize.width > 0 && boxSize.height > 0 && frameSize.width > 0 && frameSize.height > 0) {
+            val fit = minOf(boxSize.width / frameSize.width.toFloat(), boxSize.height / frameSize.height.toFloat())
+            val gameLeft = ((boxSize.width - frameSize.width * fit) / 2f + rect.x * fit).toInt()
+            net.runelite.client.plugins.mobile.MobileDisplaySettings.setGameArea(gameLeft, (rect.width * fit).toInt())
+        }
         if (glesActive && rect != null && boxSize.width > 0 && boxSize.height > 0 &&
             frameSize.width > 0 && frameSize.height > 0
         ) {
@@ -1492,6 +1497,19 @@ private fun beginDrag(downPos: Offset, currentPos: Offset, boxSize: IntSize, hel
         val origin = hitTestExact(window, canvas)
         val current = composeToWindow(currentPos, boxSize, window)
         if (origin != null && current != null) {
+            val bar = net.runelite.client.plugins.mobile.MobileScrollbars.drag(
+                winX - origin.absX, winY - origin.absY, current.first - winX, current.second - winY)
+            if (bar != null) {
+                val session = object : DragSession {
+                    override fun update(pos: Offset, boxSize: IntSize) {
+                        val point = composeToWindow(pos, boxSize, window) ?: return
+                        bar.move(point.second - origin.absY)
+                    }
+                    override fun end() {}
+                }
+                session.update(currentPos, boxSize)
+                return session
+            }
             val gesture = net.runelite.client.plugins.mobile.MobileSwipeScroll.begin(
                 winX - origin.absX, winY - origin.absY, current.first - winX, current.second - winY, heldMillis)
             if (gesture != null) {

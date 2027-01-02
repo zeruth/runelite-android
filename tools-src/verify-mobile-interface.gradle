@@ -1,0 +1,24 @@
+gradle.projectsEvaluated {
+    def p = rootProject.findProject(':client')
+    if (p == null) return
+    def out = rootProject.layout.buildDirectory.dir('verify-mobile-interface/classes')
+    def compile = p.tasks.register('compileMobileInterfaceCheck', JavaCompile) {
+        dependsOn p.tasks.named('classes')
+        source rootProject.file('tools-src/MobileInterfaceLayoutTest.java'),
+            rootProject.file('tools-src/MobileSimulationTest.java'),
+            rootProject.file('tools-src/MobileHotkeysTest.java'),
+            rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileHotkeys.java'),
+            rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileSimulation.java'),
+            rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileInterfaceLayout.java')
+        classpath = p.sourceSets.main.output + p.configurations.testRuntimeClasspath
+        destinationDirectory = out
+        options.encoding = 'UTF-8'
+        options.release.set(11)
+    }
+    p.tasks.register('verifyMobileInterface', Test) {
+        dependsOn compile
+        testClassesDirs = p.files(out)
+        classpath = p.files(out) + p.sourceSets.main.output + p.configurations.testRuntimeClasspath
+        useJUnit()
+    }
+}
