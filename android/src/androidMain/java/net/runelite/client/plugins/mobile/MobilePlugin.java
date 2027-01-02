@@ -3,6 +3,7 @@ package net.runelite.client.plugins.mobile;
 import net.runelite.awt.impl.HeadlessGraphicsConfiguration;
 import net.runelite.mp.ui.WindowImpl;
 import net.runelite.mp.ui.bridge.PinnedKeys;
+import net.runelite.mp.ui.bridge.PluginBridge;
 import net.runelite.mp.ui.bridge.ModifierState;
 import net.runelite.mp.ui.bridge.SoftKeyboardController;
 import net.runelite.mp.ui.bridge.SwingDesktop;
@@ -32,6 +33,11 @@ import net.runelite.api.events.MenuShouldLeftClick;
 import net.runelite.api.events.PostClientTick;
 import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.ScriptPostFired;
+import net.runelite.api.events.ScriptPreFired;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.grounditems.GroundItemsPlugin;
+import net.runelite.client.plugins.groundmarkers.GroundMarkerPlugin;
+import net.runelite.client.plugins.npchighlight.NpcIndicatorsPlugin;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.gameval.InterfaceID;
@@ -55,13 +61,17 @@ public class MobilePlugin extends Plugin
 	@Inject private Injector injector;
 	@Inject private ConfigManager configManager;
 	@Inject private MobileConfig config;
+	@Inject private PluginManager pluginManager;
 	@Inject private OverlayManager overlayManager;
 	@Inject private MobileInventoryOverlay inventoryOverlay;
 
 	private final MobileChatLayout chatLayout = new MobileChatLayout();
 	private final MobileInterfaceLayout interfaceLayout = new MobileInterfaceLayout(
-		task -> clientThread.invokeLater(task), () -> SoftKeyboardController.INSTANCE.toggle(), chatLayout::restore);
+		task -> clientThread.invokeLater(task), () -> SoftKeyboardController.INSTANCE.toggle(), chatLayout::restore,
+		this::isPluginOn, this::togglePlugin);
 	private final MobileSimulation simulation = new MobileSimulation();
+	/** Lays out the quest list. Its mobile version more than doubles the space between the quests. */
+	private static final int SCRIPT_QUEST_LIST = 2633;
 	private boolean layoutHintShown;
 	private boolean actionTextHidden;
 	private volatile boolean active;
@@ -179,9 +189,52 @@ public class MobilePlugin extends Plugin
 		inventoryOverlay.validateVisibility();
 	}
 
+	/** The plugin that does what a hotkey of the mobile app does. */
+	private Plugin hotkeyPlugin(int hotkey)
+	{
+		Class<? extends Plugin> type = hotkey == MobileHotkeys.MARK_TILES ? GroundMarkerPlugin.class
+			: hotkey == MobileHotkeys.GROUND_ITEMS ? GroundItemsPlugin.class : NpcIndicatorsPlugin.class;
+		for (Plugin plugin : pluginManager.getPlugins())
+		{
+			if (plugin.getClass() == type)
+			{
+				return plugin;
+			}
+		}
+		return null;
+	}
+
+	private boolean isPluginOn(int hotkey)
+	{
+		Plugin plugin = hotkeyPlugin(hotkey);
+		return plugin != null && pluginManager.isPluginActive(plugin);
+	}
+
+	private void togglePlugin(int hotkey)
+	{
+		Plugin plugin = hotkeyPlugin(hotkey);
+		if (plugin != null)
+		{
+			PluginBridge.INSTANCE.setEnabled(plugin, !pluginManager.isPluginActive(plugin));
+		}
+	}
+
+	@Subscribe
+	public void onScriptPreFired(ScriptPreFired event)
+	{
+		if (active && event.getScriptId() == SCRIPT_QUEST_LIST)
+		{
+			simulation.pause(client);
+		}
+	}
+
 	@Subscribe
 	public void onScriptPostFired(ScriptPostFired event)
 	{
+		if (event.getScriptId() == SCRIPT_QUEST_LIST)
+		{
+			simulation.resume(client);
+		}
 		if (event.getScriptId() == ScriptID.BUILD_CHATBOX
 			|| event.getScriptId() == ScriptID.SPLITPM_CHANGED
 			|| event.getScriptId() == ScriptID.TOPLEVEL_REDRAW)

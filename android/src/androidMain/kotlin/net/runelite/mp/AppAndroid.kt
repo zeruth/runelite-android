@@ -1497,6 +1497,19 @@ private fun beginDrag(downPos: Offset, currentPos: Offset, boxSize: IntSize, hel
         val origin = hitTestExact(window, canvas)
         val current = composeToWindow(currentPos, boxSize, window)
         if (origin != null && current != null) {
+            val bar = net.runelite.client.plugins.mobile.MobileScrollbars.drag(
+                winX - origin.absX, winY - origin.absY, current.first - winX, current.second - winY)
+            if (bar != null) {
+                val session = object : DragSession {
+                    override fun update(pos: Offset, boxSize: IntSize) {
+                        val point = composeToWindow(pos, boxSize, window) ?: return
+                        bar.move(point.second - origin.absY)
+                    }
+                    override fun end() {}
+                }
+                session.update(currentPos, boxSize)
+                return session
+            }
             val gesture = net.runelite.client.plugins.mobile.MobileSwipeScroll.begin(
                 winX - origin.absX, winY - origin.absY, current.first - winX, current.second - winY, heldMillis)
             if (gesture != null) {

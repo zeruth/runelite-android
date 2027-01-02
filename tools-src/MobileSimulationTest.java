@@ -39,6 +39,20 @@ public class MobileSimulationTest
 	}
 
 	@Test
+	public void pausesForOneScript()
+	{
+		simulation.pause(client);
+		simulation.resume(client);
+		assertEquals(0, value);
+		simulation.update(client, true);
+		simulation.pause(client);
+		assertEquals(0, value);
+		simulation.resume(client);
+		assertEquals(1, value);
+		verify(client, times(1)).runScript(MobileSimulation.SCRIPT_CHAT_LAYOUT);
+	}
+
+	@Test
 	public void setsOnceAndClears()
 	{
 		simulation.update(client, true);

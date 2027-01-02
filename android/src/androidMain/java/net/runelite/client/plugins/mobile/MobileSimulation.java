@@ -15,6 +15,7 @@ final class MobileSimulation
 
 	/** True if this class turned the setting on, so a value the game set itself is left alone. */
 	private boolean applied;
+	private boolean paused;
 
 	/** Call on the client thread, once per frame: the server's next update of the setting turns it off again. */
 	void update(Client client, boolean enabled)
@@ -35,5 +36,25 @@ final class MobileSimulation
 			}
 		}
 		applied &= enabled;
+		paused = false;
+	}
+
+	/** Turns the setting off while one script runs, for an interface whose desktop version is the better one. */
+	void pause(Client client)
+	{
+		if (applied && client.getVarbitValue(VarbitID.OSM_SIMULATE) == 1)
+		{
+			client.setVarbit(VarbitID.OSM_SIMULATE, 0);
+			paused = true;
+		}
+	}
+
+	void resume(Client client)
+	{
+		if (paused)
+		{
+			client.setVarbit(VarbitID.OSM_SIMULATE, 1);
+			paused = false;
+		}
 	}
 }

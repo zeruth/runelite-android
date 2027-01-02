@@ -82,7 +82,8 @@ public class MobileInterfaceLayoutTest
 	private final HashTable<WidgetNode> open = mock(HashTable.class);
 	private final Runnable keyboard = mock(Runnable.class);
 	private final Runnable releaseChat = mock(Runnable.class);
-	private final MobileInterfaceLayout layout = new MobileInterfaceLayout(Runnable::run, keyboard, releaseChat);
+	private final MobileInterfaceLayout layout = new MobileInterfaceLayout(Runnable::run, keyboard, releaseChat,
+		id -> false, id -> { });
 
 	@Before
 	public void interface164()
@@ -110,6 +111,9 @@ public class MobileInterfaceLayoutTest
 		add(InterfaceID.ToplevelPreEoc.ICON10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
 		add(InterfaceID.ToplevelPreEoc.HPBAR_HUD, 0, 0, 1, 1, 0, 0, 1, 1, -1);
 		add(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 0, 0, 0, 0, 215, 165, 1, 1, -1);
+		add(InterfaceID.ToplevelPreEoc.XP_DROPS, 0, 0, 0, 0, 0, 0, 1, 1, -1);
+		add(InterfaceID.Orbs.RUNENERGY_BACKING, 0, 0, 0, 0, 57, 34, 0, 0, 1071);
+		add(InterfaceID.Orbs.RUNENERGY_TEXT, 4, 16, 0, 0, 23, 13, 0, 0, -1);
 		add(InterfaceID.ToplevelPreEoc.NOTIFICATIONS, 0, 10, 1, 0, 178, 100, 0, 0, -1);
 		add(InterfaceID.ToplevelPreEoc.SIDE_BACKGROUND, 0, 0, 1, 1, 2, 2, 1, 1, 897);
 		add(InterfaceID.Chatbox.CONTROLS, 0, 0, 0, 2, 519, 23, 0, 0, -1);
@@ -319,11 +323,70 @@ public class MobileInterfaceLayoutTest
 		assertAt(InterfaceID.ToplevelPreEoc.NOTIFICATIONS, 0, 175, 1, 0, 178, 100, 0, 0);
 		when(client.getVarcIntValue(VarClientID.CHAT_VIEW)).thenReturn(1337);
 		layout.update(client, true, true);
-		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 0, 0, 0, 273, 165, 1, 1);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 0, 0, 0, 273, 0, 1, 1);
 		// Too narrow for a window beside the left buttons.
 		when(frame.getWidth()).thenReturn(740);
 		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 0, 0, 0, 0, 215, 0, 1, 1);
+		// With the chat at the bottom, the game's own space for it stays.
+		layout.update(client, true, false);
 		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 0, 0, 0, 0, 215, 165, 1, 1);
+		layout.restore(client);
+		assertDesktop();
+	}
+
+	private void open(int layer, int id)
+	{
+		WidgetNode node = mock(WidgetNode.class);
+		when(node.getId()).thenReturn(id);
+		when(open.get(layer)).thenReturn(node);
+	}
+
+	@Test
+	public void worldMapGetsTheFullHeight()
+	{
+		when(frame.getHeight()).thenReturn(521);
+		open(InterfaceID.ToplevelPreEoc.MAINMODAL, InterfaceID.BANKMAIN);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 165, 0, 0, 273, 165, 1, 1);
+		open(InterfaceID.ToplevelPreEoc.FLOATER, InterfaceID.WORLDMAP);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 0, 0, 0, 273, 0, 1, 1);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, -165, 0, 0, 519, 165);
+		when(open.get(InterfaceID.ToplevelPreEoc.FLOATER)).thenReturn(null);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 0, 519, 165);
+	}
+
+	@Test
+	public void windowsCoverTheChatOnALowCanvas()
+	{
+		open(InterfaceID.ToplevelPreEoc.MAINMODAL, InterfaceID.BANKMAIN);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 0, 0, 0, 273, 0, 1, 1);
+		// Typing an amount needs the chat.
+		open(InterfaceID.Chatbox.CHATMODAL, 1);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 0, 0, 0, 0, 519, 165);
+	}
+
+	@Test
+	public void xpDropsReachTheMinimapAndOrbTextFollowsItsBackground()
+	{
+		Box xp = box(InterfaceID.ToplevelPreEoc.XP_DROPS), orb = box(InterfaceID.Orbs.RUNENERGY_BACKING);
+		layout.update(client, true, true);
+		assertEquals(5791, orb.v[8]);
+		assertAt(InterfaceID.Orbs.RUNENERGY_TEXT, 3, 12, 0, 0, 23, 13);
+		// What the game's mobile scripts write.
+		xp.v[4] = 181;
+		orb.v[8] = 5792;
+		layout.update(client, true, true);
+		assertEquals(0, xp.v[4]);
+		assertEquals(5792, orb.v[8]);
+		orb.v[8] = 5791;
+		layout.update(client, true, true);
+		assertEquals(5791, orb.v[8]);
+		assertAt(InterfaceID.Orbs.RUNENERGY_TEXT, 3, 12, 0, 0, 23, 13);
 		layout.restore(client);
 		assertDesktop();
 	}

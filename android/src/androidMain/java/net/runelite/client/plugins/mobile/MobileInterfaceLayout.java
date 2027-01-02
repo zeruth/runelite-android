@@ -8,9 +8,12 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.SpritePixels;
+import net.runelite.api.WidgetNode;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarbitID;
@@ -74,6 +77,19 @@ final class MobileInterfaceLayout
 	/** What the layers above keep free at the right, and the width of a window such as the bank. */
 	private static final int HUD_RIGHT = 215;
 	private static final int WINDOW_WIDTH = 512;
+	private static final int WINDOW_HEIGHT = 334;
+
+	/** {background, text} of the orbs by the minimap. */
+	private static final int[][] ORBS = {
+		{InterfaceID.Orbs.HEALTH_BACKING, InterfaceID.Orbs.HEALTH_TEXT},
+		{InterfaceID.Orbs.PRAYER_BACKING, InterfaceID.Orbs.PRAYER_TEXT},
+		{InterfaceID.Orbs.RUNENERGY_BACKING, InterfaceID.Orbs.RUNENERGY_TEXT},
+		{InterfaceID.Orbs.SPECENERGY_BACKING, InterfaceID.Orbs.SPECENERGY_TEXT},
+	};
+	private static final int SPRITE_ORB = 1071;
+	private static final int SPRITE_ORB_HOVERED = 1072;
+	private static final int SPRITE_MOBILE_ORB = 5791;
+	private static final int SPRITE_MOBILE_ORB_HOVERED = 5792;
 
 	// {stone, icon} by row. The column next to the panel, then the one at the screen edge; 601's order.
 	private static final int[][] INNER = {
@@ -163,12 +179,13 @@ final class MobileInterfaceLayout
 	 * @param toggleKeyboard shows or hides the phone keyboard
 	 * @param releaseChat undoes any other chat placement before this one starts
 	 */
-	MobileInterfaceLayout(Executor later, Runnable toggleKeyboard, Runnable releaseChat)
+	MobileInterfaceLayout(Executor later, Runnable toggleKeyboard, Runnable releaseChat,
+		IntPredicate pluginOn, IntConsumer togglePlugin)
 	{
 		this.later = later;
 		this.toggleKeyboard = toggleKeyboard;
 		this.releaseChat = releaseChat;
-		hotkeys = new MobileHotkeys(later);
+		hotkeys = new MobileHotkeys(later, pluginOn, togglePlugin);
 	}
 
 	/** Sets how many pixels at the left the camera notch covers. */
@@ -267,9 +284,14 @@ final class MobileInterfaceLayout
 			releaseChat.run();
 		}
 		ownsChat = mobileChat;
+		// The world map needs the full height, and so does any window on a canvas this low.
+		boolean covered = top && !dialogue && (worldMapOpen(client)
+			|| frame.getHeight() < CHAT_HEIGHT + WINDOW_HEIGHT
+				&& client.getComponentTable().get(InterfaceID.ToplevelPreEoc.MAINMODAL) != null);
 		if (top)
 		{
-			place(chat, notch, 0, ABSOLUTE_START, ABSOLUTE_START, CHAT_WIDTH, CHAT_HEIGHT);
+			// Moved away and not resized, since the game wraps new messages to the chat's size.
+			place(chat, notch, covered ? -CHAT_HEIGHT : 0, ABSOLUTE_START, ABSOLUTE_START, CHAT_WIDTH, CHAT_HEIGHT);
 		}
 		boolean chatMoved = mobileChat && mobileChat(client, chatOpen);
 
@@ -288,11 +310,13 @@ final class MobileInterfaceLayout
 		overlayAnchor = top ? new Rectangle(left, frame.getHeight(), CHAT_WIDTH, 0) : null;
 		// Not where that would leave too little room for a window.
 		int dx = frame.getWidth() - HUD_RIGHT - left >= WINDOW_WIDTH ? left : 0;
-		int dy = top && (chatOpen || dialogue) ? CHAT_HEIGHT : 0;
+		int dy = top && !covered && (chatOpen || dialogue) ? CHAT_HEIGHT : 0;
 		for (int id : GAME_LAYERS)
 		{
-			offset(client.getWidget(id), dx, dy);
+			offset(client.getWidget(id), dx, dy, top);
 		}
+		xpDrops(client.getWidget(InterfaceID.ToplevelPreEoc.XP_DROPS));
+		orbs(client);
 
 		if (hotkeys.dropping() && client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == INVENTORY_TAB)
 		{
@@ -329,6 +353,56 @@ final class MobileInterfaceLayout
 				sprite(stone, placement.original[SPRITE] == -1 ? -1 : SPRITE_STONE_SELECTED);
 			}
 		}
+	}
+
+	/** The game's mobile scripts keep the minimap's width free here, which the layer around it already does. */
+	private void xpDrops(Widget layer)
+	{
+		if (layer != null && layer.getWidthMode() == WidgetSizeMode.MINUS)
+		{
+			Placement placement = own(layer);
+			placement.layer = true;
+			// The desktop's own value too, so turning the layout off brings that back.
+			placement.original[WIDTH] = 0;
+			placement.apply(layer, placement.original.clone());
+		}
+	}
+
+	/** Gives all orbs the mobile background, which sits higher than the desktop one, and moves the text with it. */
+	private void orbs(Client client)
+	{
+		for (int[] orb : ORBS)
+		{
+			Widget background = client.getWidget(orb[0]);
+			Widget text = client.getWidget(orb[1]);
+			if (background == null || text == null)
+			{
+				continue;
+			}
+			int[] original = own(background).original;
+			if (original[SPRITE] == SPRITE_MOBILE_ORB)
+			{
+				original[SPRITE] = SPRITE_ORB;
+			}
+			else if (original[SPRITE] == SPRITE_MOBILE_ORB_HOVERED)
+			{
+				original[SPRITE] = SPRITE_ORB_HOVERED;
+			}
+			sprite(background, original[SPRITE] == SPRITE_ORB ? SPRITE_MOBILE_ORB
+				: original[SPRITE] == SPRITE_ORB_HOVERED ? SPRITE_MOBILE_ORB_HOVERED : original[SPRITE]);
+
+			Placement placement = own(text);
+			int[] desired = placement.original.clone();
+			desired[X] -= 1;
+			desired[Y] -= 4;
+			placement.apply(text, desired);
+		}
+	}
+
+	private static boolean worldMapOpen(Client client)
+	{
+		WidgetNode floater = client.getComponentTable().get(InterfaceID.ToplevelPreEoc.FLOATER);
+		return floater != null && floater.getId() == InterfaceID.WORLDMAP;
 	}
 
 	private static boolean dialogueOpen(Client client)
@@ -552,7 +626,7 @@ final class MobileInterfaceLayout
 	}
 
 	/** Moves the left and top edges of a layer in, and keeps its other edges where they are. */
-	private void offset(Widget widget, int dx, int dy)
+	private void offset(Widget widget, int dx, int dy, boolean bottomFree)
 	{
 		if (widget == null)
 		{
@@ -572,8 +646,8 @@ final class MobileInterfaceLayout
 		if (original[HEIGHT_MODE] == WidgetSizeMode.MINUS)
 		{
 			desired[Y_MODE] = ABSOLUTE_START;
-			// Some already leave room for the chat at the bottom, which is free now.
-			desired[HEIGHT] = Math.max(original[HEIGHT], dy);
+			// Some leave room for the chat at the bottom, where it isn't any more.
+			desired[HEIGHT] = bottomFree ? dy : original[HEIGHT];
 		}
 		placement.apply(widget, desired);
 	}

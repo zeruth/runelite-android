@@ -1,7 +1,9 @@
 package net.runelite.client.plugins.mobile;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
 import net.runelite.api.Menu;
@@ -22,6 +24,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -34,9 +37,11 @@ public class MobileHotkeysTest
 	private final Client client = mock(Client.class);
 	private final Widget frame = mock(Widget.class);
 	private final Menu menu = mock(Menu.class);
+	private final Set<Integer> running = new HashSet<>();
 	/** Stone and icon for each of the five slots, then the toggle and its icon. */
 	private final List<Widget> widgets = new ArrayList<>();
-	private final MobileHotkeys hotkeys = new MobileHotkeys(Runnable::run);
+	private final MobileHotkeys hotkeys = new MobileHotkeys(Runnable::run, running::contains,
+		id -> { if (!running.remove(id)) running.add(id); });
 
 	@Before
 	public void setUp()
@@ -106,9 +111,26 @@ public class MobileHotkeysTest
 		picks(22, 1, 3, 4, 25);
 		update();
 		assertNames(22, 1, 3, 4, 25);
-		verify(widgets.get(3)).setOpacity(0);
-		verify(widgets.get(5)).setOpacity(150);
+	}
+
+	@Test
+	public void pluginHotkeysSwitchThePluginAndShowItsState()
+	{
+		picks(1, 3, 24, 25);
+		update();
 		tap(4);
+		assertEquals(Set.of(24), running);
+		verify(client).addChatMessage(any(), any(), eq("Ground Items enabled!"), any());
+		verify(widgets.get(4), never()).setSpriteId(5769);
+		update();
+		verify(widgets.get(4)).setSpriteId(5769);
+		verify(widgets.get(2), never()).setSpriteId(5769);
+		tap(4);
+		assertTrue(running.isEmpty());
+		// Switched on somewhere else, such as the plugin list.
+		running.add(25);
+		update();
+		verify(widgets.get(6)).setSpriteId(5769);
 		verify(client, never()).menuAction(anyInt(), anyInt(), any(), anyInt(), anyInt(), any(), any());
 		verify(client, never()).runScript(any());
 	}

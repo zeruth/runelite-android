@@ -5,6 +5,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EnumComposition;
@@ -20,7 +22,8 @@ import net.runelite.api.widgets.Widget;
 
 /**
  * The mobile app's hotkey bar, showing the hotkeys the player picked there. Hotkeys for features that only
- * the official client has are dimmed. Tap-to-drop is always offered, since nothing else here does it.
+ * the official client has switch the RuneLite plugin for it instead. Tap-to-drop is always offered, since
+ * nothing else here does it.
  */
 final class MobileHotkeys
 {
@@ -35,7 +38,6 @@ final class MobileHotkeys
 	static final int SPECIAL_ATTACK = 23;
 	static final int GROUND_ITEMS = 24;
 	static final int TAG_NPCS = 25;
-	private static final int DIMMED = 150;
 	private static final int[] DEFAULTS = {TAP_TO_DROP, RUN, QUICK_PRAYERS, SPECIAL_ATTACK};
 
 	private static final int SLOTS = 5;
@@ -63,6 +65,9 @@ final class MobileHotkeys
 	private static final int SPRITE_SHOW = 4803;
 
 	private final Executor later;
+	/** Whether the plugin behind a hotkey is running, and the way to switch it. */
+	private final IntPredicate pluginOn;
+	private final IntConsumer togglePlugin;
 	private Widget layer;
 	private final Widget[] stones = new Widget[SLOTS];
 	private final Widget[] icons = new Widget[SLOTS];
@@ -73,9 +78,11 @@ final class MobileHotkeys
 	/** The hotkeys of our own that differ from normal play: tap-to-drop or single-tap on, walk or interactions off. */
 	private final Set<Integer> changed = new HashSet<>();
 
-	MobileHotkeys(Executor later)
+	MobileHotkeys(Executor later, IntPredicate pluginOn, IntConsumer togglePlugin)
 	{
 		this.later = later;
+		this.pluginOn = pluginOn;
+		this.togglePlugin = togglePlugin;
 	}
 
 	/**
@@ -119,14 +126,13 @@ final class MobileHotkeys
 			StructComposition info = client.getStructComposition(hotkeys.getIntValue(id));
 			int top = y + i * PITCH;
 			move(stones[i], x + (WIDTH - CELL) / 2, top, CELL, CELL);
-			boolean lit = selected(client, id) != (info.getIntValue(PARAM_INVERTED) == 1);
-			stones[i].setSpriteId(lit && nativeOnly(id) == null ? SPRITE_STONE_SELECTED : SPRITE_STONE);
+			boolean inverted = plugin(id) == null && info.getIntValue(PARAM_INVERTED) == 1;
+			stones[i].setSpriteId(selected(client, id) != inverted ? SPRITE_STONE_SELECTED : SPRITE_STONE);
 			stones[i].setAction(0, info.getStringValue(PARAM_NAME));
 			int width = info.getIntValue(PARAM_ICON_WIDTH);
 			int iconHeight = info.getIntValue(PARAM_ICON_HEIGHT);
 			move(icons[i], x + (WIDTH - width) / 2, top + (CELL - iconHeight) / 2, width, iconHeight);
 			icons[i].setSpriteId(icon(client, id, info));
-			icons[i].setOpacity(nativeOnly(id) == null ? 0 : DIMMED);
 		}
 
 		int top = y + shown.size() * PITCH;
@@ -233,7 +239,7 @@ final class MobileHotkeys
 	}
 
 	/** For a feature this client doesn't have, the plugin that does the same job. Otherwise null. */
-	private static String nativeOnly(int id)
+	private static String plugin(int id)
 	{
 		switch (id)
 		{
@@ -302,10 +308,11 @@ final class MobileHotkeys
 			}
 			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message(id, changed.contains(id)), null);
 		}
-		else if (nativeOnly(id) != null)
+		else if (plugin(id) != null)
 		{
 			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
-				"Only the official app has this hotkey. The " + nativeOnly(id) + " plugin does the same job.", null);
+				plugin(id) + (pluginOn.test(id) ? " disabled!" : " enabled!"), null);
+			togglePlugin.accept(id);
 		}
 		else if (tab(id) != -1)
 		{
@@ -330,6 +337,7 @@ final class MobileHotkeys
 			case MARK_TILES:
 			case GROUND_ITEMS:
 			case TAG_NPCS:
+				return pluginOn.test(id);
 			case CURE:
 				return false;
 			case QUICK_PRAYERS:
