@@ -287,13 +287,9 @@ public class MobilePlugin extends Plugin
 		}
 	}
 
-	/**
-	 * The mobile interface has its own keyboard button, so the sidebar's goes. A prompt for text covers that
-	 * button, so it opens the keyboard itself.
-	 */
+	/** A prompt for text covers the mobile interface's keyboard button, so it opens the keyboard itself. */
 	private void updateKeyboard(boolean shown)
 	{
-		SoftKeyboardController.INSTANCE.setGameHasButton(shown);
 		boolean prompt = shown && (MobileInterfaceLayout.prompting(client)
 			|| chatboxPanelManager.getCurrentInput() instanceof ChatboxTextInput);
 		if (prompt == prompting)

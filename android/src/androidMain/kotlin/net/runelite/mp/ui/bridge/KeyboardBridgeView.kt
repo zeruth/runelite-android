@@ -25,10 +25,6 @@ import net.runelite.awt.impl.HostInputContext
 
 object SoftKeyboardController {
     val isKeyboardVisible = mutableStateOf(false)
-
-    /** True while the game shows a keyboard button of its own, which replaces the sidebar's. */
-    val hasGameButton = mutableStateOf(false)
-    @Volatile private var gameHasButton = false
     private var attachedViewRef: WeakReference<KeyboardInputView>? = null
 
     fun ownsInputFocus(): Boolean =
@@ -53,12 +49,6 @@ object SoftKeyboardController {
         }
     }
 
-    fun setGameHasButton(shown: Boolean) {
-        if (gameHasButton == shown) return
-        gameHasButton = shown
-        android.os.Handler(android.os.Looper.getMainLooper()).post { hasGameButton.value = gameHasButton }
-    }
-
     fun registerView(view: KeyboardInputView) {
         attachedViewRef = WeakReference(view)
         installFocusBridge()
@@ -67,7 +57,7 @@ object SoftKeyboardController {
     // --- AWT focus -> IME ---------------------------------------------------------------
 
     private var focusBridgeInstalled = false
-    /** The text component the bridge opened the IME for; the IconStrip toggle and chat sessions leave it null. */
+    /** The text component the bridge opened the IME for; the mobile interface's keyboard button and chat sessions leave it null. */
     @Volatile private var openedFor: WeakReference<java.awt.Component>? = null
     @Volatile private var suppressFocusBridge = false
 
