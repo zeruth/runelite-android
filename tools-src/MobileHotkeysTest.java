@@ -15,7 +15,10 @@ import net.runelite.api.widgets.Widget;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -68,7 +71,7 @@ public class MobileHotkeysTest
 
 	private void update()
 	{
-		hotkeys.update(client, frame, 126, 0);
+		hotkeys.update(client, frame, 0, 126, 0);
 	}
 
 	private void tap(int widget)
@@ -98,11 +101,62 @@ public class MobileHotkeysTest
 	}
 
 	@Test
-	public void picksKeepTheirOrderWithoutMobileOnlyOnes()
+	public void showsEveryPickInOrder()
 	{
-		picks(6, 4, 1, 22);
+		picks(22, 1, 3, 4, 25);
 		update();
-		assertNames(6, 1, 22);
+		assertNames(22, 1, 3, 4, 25);
+		verify(widgets.get(3)).setOpacity(0);
+		verify(widgets.get(5)).setOpacity(150);
+		tap(4);
+		verify(client, never()).menuAction(anyInt(), anyInt(), any(), anyInt(), anyInt(), any(), any());
+		verify(client, never()).runScript(any());
+	}
+
+	private MenuEntry entry(MenuAction type)
+	{
+		MenuEntry entry = mock(MenuEntry.class);
+		when(entry.getType()).thenReturn(type);
+		return entry;
+	}
+
+	private MenuEntry[] sorted()
+	{
+		clearInvocations(menu);
+		hotkeys.sortMenu(client);
+		ArgumentCaptor<MenuEntry[]> sorted = ArgumentCaptor.forClass(MenuEntry[].class);
+		verify(menu).setMenuEntries(sorted.capture());
+		return sorted.getValue();
+	}
+
+	@Test
+	public void walkAndInteractionsFilterTheMenu()
+	{
+		MenuEntry cancel = entry(MenuAction.CANCEL), walk = entry(MenuAction.WALK);
+		MenuEntry examine = entry(MenuAction.EXAMINE_OBJECT), attack = entry(MenuAction.NPC_SECOND_OPTION);
+		MenuEntry button = entry(MenuAction.CC_OP);
+		when(menu.getMenuEntries()).thenAnswer(c -> new MenuEntry[]{cancel, examine, walk, attack, button});
+		picks(1, 4, 5);
+		update();
+		tap(2);
+		assertArrayEquals(new MenuEntry[]{cancel, examine, attack, button}, sorted());
+		tap(2);
+		tap(4);
+		assertArrayEquals(new MenuEntry[]{cancel, walk, button}, sorted());
+	}
+
+	@Test
+	public void singleTapOpensMenusWithAChoice()
+	{
+		MenuEntry any = entry(MenuAction.CC_OP);
+		when(menu.getMenuEntries()).thenReturn(new MenuEntry[]{any, any, any});
+		picks(1, 2);
+		update();
+		assertFalse(hotkeys.tapOpensMenu(client));
+		tap(2);
+		assertTrue(hotkeys.tapOpensMenu(client));
+		when(menu.getMenuEntries()).thenReturn(new MenuEntry[]{any, any});
+		assertFalse(hotkeys.tapOpensMenu(client));
 	}
 
 	@Test
@@ -154,11 +208,19 @@ public class MobileHotkeysTest
 	}
 
 	@Test
+	public void staysClearOfTheNotch()
+	{
+		hotkeys.update(client, frame, 50, 126, 0);
+		verify(widgets.get(0)).setOriginalX(59);
+		verify(widgets.get(10)).setOriginalX(50);
+	}
+
+	@Test
 	public void hidesUnderADialogue()
 	{
 		update();
 		widgets.forEach(org.mockito.Mockito::clearInvocations);
-		hotkeys.update(client, frame, 126, 400);
+		hotkeys.update(client, frame, 0, 126, 400);
 		widgets.forEach(widget -> verify(widget).setHidden(true));
 		assertEquals(12, widgets.size());
 	}

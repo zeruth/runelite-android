@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.mobile;
 
+import java.awt.Rectangle;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -56,6 +57,23 @@ final class MobileInterfaceLayout
 	/** Ids for the composed tab backgrounds. Negative, so they never collide with a cache sprite. */
 	static final int SPRITE_GROUP = -60100;
 	static final int SPRITE_GROUP_COLLAPSED = -60101;
+	static final int SPRITE_PANEL_RED = -60102;
+	private static final int SPRITE_PANEL = 897;
+	private static final int INVENTORY_TAB = 3;
+
+	/** Layers the game puts its own displays and windows in, which would be under the chat and left buttons. */
+	private static final int[] GAME_LAYERS = {
+		InterfaceID.ToplevelPreEoc.HPBAR_HUD,
+		InterfaceID.ToplevelPreEoc.HELPER,
+		InterfaceID.ToplevelPreEoc.STAT_BOOSTS_HUD,
+		InterfaceID.ToplevelPreEoc.BUFF_BAR,
+		InterfaceID.ToplevelPreEoc.HUD_CONTAINER_BACK,
+		InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT,
+		InterfaceID.ToplevelPreEoc.NOTIFICATIONS,
+	};
+	/** What the layers above keep free at the right, and the width of a window such as the bank. */
+	private static final int HUD_RIGHT = 215;
+	private static final int WINDOW_WIDTH = 512;
 
 	// {stone, icon} by row. The column next to the panel, then the one at the screen edge; 601's order.
 	private static final int[][] INNER = {
@@ -130,6 +148,9 @@ final class MobileInterfaceLayout
 	private final Widget[][] column = new Widget[3][];
 	private boolean ownsChat;
 	private boolean shown;
+	private int notch;
+	private int columnX;
+	private Rectangle overlayAnchor;
 	private int lastChatTab;
 
 	private final Executor later;
@@ -148,6 +169,18 @@ final class MobileInterfaceLayout
 		this.toggleKeyboard = toggleKeyboard;
 		this.releaseChat = releaseChat;
 		hotkeys = new MobileHotkeys(later);
+	}
+
+	/** Sets how many pixels at the left the camera notch covers. */
+	void setNotch(int notch)
+	{
+		this.notch = notch;
+	}
+
+	/** Where overlays should take the chatbox to be, or null if it is at the bottom as usual. */
+	Rectangle overlayAnchor()
+	{
+		return overlayAnchor;
 	}
 
 	MobileHotkeys hotkeys()
@@ -218,7 +251,7 @@ final class MobileInterfaceLayout
 
 		Widget chat = client.getWidget(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER);
 		// On a canvas too narrow for both, the chat would cover the minimap.
-		boolean top = chatOnTop && chat != null && frame.getWidth() >= CHAT_WIDTH + MAP_WIDTH;
+		boolean top = chatOnTop && chat != null && frame.getWidth() >= notch + CHAT_WIDTH + MAP_WIDTH;
 		boolean dialogue = dialogueOpen(client);
 		int chatTab = client.getVarcIntValue(VarClientID.CHAT_VIEW);
 		boolean chatOpen = chatTab != CHAT_CLOSED;
@@ -236,7 +269,7 @@ final class MobileInterfaceLayout
 		ownsChat = mobileChat;
 		if (top)
 		{
-			place(chat, 0, 0, ABSOLUTE_START, ABSOLUTE_START, CHAT_WIDTH, CHAT_HEIGHT);
+			place(chat, notch, 0, ABSOLUTE_START, ABSOLUTE_START, CHAT_WIDTH, CHAT_HEIGHT);
 		}
 		boolean chatMoved = mobileChat && mobileChat(client, chatOpen);
 
@@ -251,7 +284,22 @@ final class MobileInterfaceLayout
 			place(client.getWidget(InterfaceID.ToplevelPreEoc.ICON10), 0, 0, 0, 0, 0, 0);
 		}
 
-		hotkeys.update(client, frame, COLUMN_Y + column.length * CELL_PITCH + 5,
+		int left = notch + COLUMN_WIDTH;
+		overlayAnchor = top ? new Rectangle(left, frame.getHeight(), CHAT_WIDTH, 0) : null;
+		// Not where that would leave too little room for a window.
+		int dx = frame.getWidth() - HUD_RIGHT - left >= WINDOW_WIDTH ? left : 0;
+		int dy = top && (chatOpen || dialogue) ? CHAT_HEIGHT : 0;
+		for (int id : GAME_LAYERS)
+		{
+			offset(client.getWidget(id), dx, dy);
+		}
+
+		if (hotkeys.dropping() && client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == INVENTORY_TAB)
+		{
+			sprite(client.getWidget(InterfaceID.ToplevelPreEoc.SIDE_BACKGROUND), SPRITE_PANEL_RED);
+		}
+
+		hotkeys.update(client, frame, notch, COLUMN_Y + column.length * CELL_PITCH + 5,
 			top && dialogue ? CHAT_HEIGHT : 0);
 
 		if (release(keep) | chatMoved)
@@ -348,6 +396,7 @@ final class MobileInterfaceLayout
 		if (columnLayer != layer || column[0] == null)
 		{
 			columnLayer = layer;
+			columnX = 0;
 			button(layer, 0, 33, 36, 2, () -> client.runScript(SCRIPT_OPEN_TAB,
 				client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == LOGOUT_TAB ? -1 : LOGOUT_TAB));
 			button(layer, 1, 32, 32, 4, () -> toggleChat(client));
@@ -359,6 +408,18 @@ final class MobileInterfaceLayout
 			column[1][0].setAction(0, "Toggle Chatbox");
 			column[2][0].setAction(0, "Start chatting");
 			column[2][0].setSpriteId(SPRITE_BUTTON_ON);
+		}
+		if (columnX != notch)
+		{
+			for (Widget[] button : column)
+			{
+				for (Widget widget : button)
+				{
+					widget.setOriginalX(widget.getOriginalX() + notch - columnX);
+					widget.revalidate();
+				}
+			}
+			columnX = notch;
 		}
 		column[0][0].setSpriteId(client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == LOGOUT_TAB
 			? SPRITE_BUTTON_SELECTED : SPRITE_BUTTON);
@@ -447,6 +508,7 @@ final class MobileInterfaceLayout
 		}
 		ownsChat = false;
 		shown = false;
+		overlayAnchor = null;
 		hideColumn();
 		hotkeys.hide();
 		if (clickThroughLayer != null)
@@ -487,6 +549,33 @@ final class MobileInterfaceLayout
 		}
 		own(widget).layer = true;
 		return place(widget, x, y, xMode, yMode, width, height);
+	}
+
+	/** Moves the left and top edges of a layer in, and keeps its other edges where they are. */
+	private void offset(Widget widget, int dx, int dy)
+	{
+		if (widget == null)
+		{
+			return;
+		}
+		Placement placement = own(widget);
+		placement.layer = true;
+		int[] original = placement.original;
+		int[] desired = placement.applied.clone();
+		if (original[WIDTH_MODE] == WidgetSizeMode.MINUS)
+		{
+			desired[X] = original[X] + dx;
+			desired[X_MODE] = ABSOLUTE_START;
+			desired[WIDTH] = original[WIDTH] + dx;
+		}
+		desired[Y] = original[Y] + dy;
+		if (original[HEIGHT_MODE] == WidgetSizeMode.MINUS)
+		{
+			desired[Y_MODE] = ABSOLUTE_START;
+			// Some already leave room for the chat at the bottom, which is free now.
+			desired[HEIGHT] = Math.max(original[HEIGHT], dy);
+		}
+		placement.apply(widget, desired);
 	}
 
 	/** Returns true if the widget had to be moved or resized. */
@@ -620,7 +709,8 @@ final class MobileInterfaceLayout
 	private static boolean loadSprites(Client client)
 	{
 		Map<Integer, SpritePixels> overrides = client.getSpriteOverrides();
-		if (overrides.containsKey(SPRITE_GROUP) && overrides.containsKey(SPRITE_GROUP_COLLAPSED))
+		if (overrides.containsKey(SPRITE_GROUP) && overrides.containsKey(SPRITE_GROUP_COLLAPSED)
+			&& overrides.containsKey(SPRITE_PANEL_RED))
 		{
 			return true;
 		}
@@ -634,10 +724,13 @@ final class MobileInterfaceLayout
 			}
 		}
 		SpritePixels stone = cacheSprite(client, SPRITE_STONE);
-		if (stone == null)
+		SpritePixels panel = cacheSprite(client, SPRITE_PANEL);
+		if (stone == null || panel == null)
 		{
 			return false;
 		}
+		overrides.put(SPRITE_PANEL_RED, client.createSpritePixels(
+			redden(panel.getPixels()), panel.getWidth(), panel.getHeight()));
 		overrides.put(SPRITE_GROUP, client.createSpritePixels(
 			compose(frame, stone, GROUP_WIDTH, BORDER, OUTER_X), GROUP_WIDTH, GROUP_HEIGHT));
 		overrides.put(SPRITE_GROUP_COLLAPSED, client.createSpritePixels(
@@ -650,6 +743,24 @@ final class MobileInterfaceLayout
 	{
 		SpritePixels[] sprites = client.getSprites(client.getIndexSprites(), id, 0);
 		return sprites == null || sprites.length == 0 ? null : sprites[0];
+	}
+
+	/** The mobile app's tap-to-drop warning: 0xA00000 over the panel, at a transparency of 120 in 255. */
+	static int[] redden(int[] pixels)
+	{
+		int[] red = new int[pixels.length];
+		for (int i = 0; i < pixels.length; i++)
+		{
+			int pixel = pixels[i];
+			if (pixel != 0)
+			{
+				red[i] = pixel & 0xFF000000
+					| ((pixel >> 16 & 0xFF) * 120 + 0xA0 * 135) / 255 << 16
+					| (pixel >> 8 & 0xFF) * 120 / 255 << 8
+					| Math.max(1, (pixel & 0xFF) * 120 / 255);
+			}
+		}
+		return red;
 	}
 
 	static int[] compose(SpritePixels[] frame, SpritePixels stone, int width, int... columns)

@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.mobile;
 
+import net.runelite.awt.impl.HeadlessGraphicsConfiguration;
 import net.runelite.mp.ui.WindowImpl;
 import net.runelite.mp.ui.bridge.PinnedKeys;
 import net.runelite.mp.ui.bridge.ModifierState;
@@ -27,6 +28,7 @@ import net.runelite.api.ScriptID;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.FocusChanged;
+import net.runelite.api.events.MenuShouldLeftClick;
 import net.runelite.api.events.PostClientTick;
 import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.ScriptPostFired;
@@ -89,6 +91,7 @@ public class MobilePlugin extends Plugin
 				interfaceLayout.restore(client);
 				simulation.update(client, false);
 				hideActionText(false);
+				overlayManager.setChatAnchor(null);
 				inventoryOverlay.setMobileLayout(false);
 			}
 		});
@@ -194,9 +197,12 @@ public class MobilePlugin extends Plugin
 			return;
 		}
 		boolean enabled = config.mobileLayout();
+		interfaceLayout.setNotch(MobileDisplaySettings.notch(
+			HeadlessGraphicsConfiguration.getInsets().left, client.getRealDimensions().width));
 		boolean shown = interfaceLayout.update(client, enabled, config.mobileChatOnTop());
 		inventoryOverlay.setMobileLayout(shown);
-		simulation.update(client, shown && config.mobileSimulate());
+		simulation.update(client, shown);
+		overlayManager.setChatAnchor(shown ? interfaceLayout.overlayAnchor() : null);
 		hideActionText(shown);
 
 		if (!enabled)
@@ -237,6 +243,15 @@ public class MobilePlugin extends Plugin
 		if (active)
 		{
 			interfaceLayout.hotkeys().sortMenu(client);
+		}
+	}
+
+	@Subscribe
+	public void onMenuShouldLeftClick(MenuShouldLeftClick event)
+	{
+		if (active && interfaceLayout.hotkeys().tapOpensMenu(client))
+		{
+			event.setForceRightClick(true);
 		}
 	}
 

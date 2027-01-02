@@ -148,6 +148,12 @@ class MainActivity : ComponentActivity() {
                 ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 ?.let { net.runelite.awt.impl.HeadlessGraphicsConfiguration.updateInsets(it.top, it.left, it.bottom, it.right) }
         }
+        // Turning the phone upside down moves the cutout to the other side without a new layout.
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
+            insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                .let { net.runelite.awt.impl.HeadlessGraphicsConfiguration.updateInsets(it.top, it.left, it.bottom, it.right) }
+            ViewCompat.onApplyWindowInsets(view, insets)
+        }
         // Toolkit desktop properties and beep, from the platform's own touch and sound settings.
         net.runelite.awt.impl.HostToolkit.setBeeper(net.runelite.awt.impl.ToneBeeper())
         net.runelite.awt.impl.HostToolkit.updateDesktopProperty("awt.multiClickInterval", ViewConfiguration.getDoubleTapTimeout())

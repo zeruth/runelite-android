@@ -1,7 +1,9 @@
 package net.runelite.client.plugins.mobile;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -17,16 +19,23 @@ import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
 
 /**
- * The mobile app's hotkey bar, showing the hotkeys the player picked there. Hotkeys that only the mobile
- * client has are left out. Tap-to-drop is always offered, since nothing else here does it.
+ * The mobile app's hotkey bar, showing the hotkeys the player picked there. Hotkeys for features that only
+ * the official client has are dimmed. Tap-to-drop is always offered, since nothing else here does it.
  */
 final class MobileHotkeys
 {
 	static final int TAP_TO_DROP = 1;
+	static final int SINGLE_TAP = 2;
+	static final int MARK_TILES = 3;
+	static final int WALK = 4;
+	static final int INTERACTIONS = 5;
 	static final int CURE = 20;
 	static final int QUICK_PRAYERS = 21;
 	static final int RUN = 22;
 	static final int SPECIAL_ATTACK = 23;
+	static final int GROUND_ITEMS = 24;
+	static final int TAG_NPCS = 25;
+	private static final int DIMMED = 150;
 	private static final int[] DEFAULTS = {TAP_TO_DROP, RUN, QUICK_PRAYERS, SPECIAL_ATTACK};
 
 	private static final int SLOTS = 5;
@@ -36,6 +45,8 @@ final class MobileHotkeys
 	private static final int PARAM_ICON_WIDTH = 1989;
 	private static final int PARAM_ICON_HEIGHT = 1990;
 	private static final int PARAM_NAME = 1991;
+	/** 1 if the stone is lit while the hotkey is off. */
+	private static final int PARAM_INVERTED = 1994;
 
 	private static final int VARP_RUN = 173;
 	private static final int VARP_SPECIAL_ATTACK = 301;
@@ -59,7 +70,8 @@ final class MobileHotkeys
 	private Widget toggleIcon;
 	private List<Integer> shown = new ArrayList<>();
 	private boolean collapsed;
-	private boolean dropping;
+	/** The hotkeys of our own that differ from normal play: tap-to-drop or single-tap on, walk or interactions off. */
+	private final Set<Integer> changed = new HashSet<>();
 
 	MobileHotkeys(Executor later)
 	{
@@ -67,10 +79,11 @@ final class MobileHotkeys
 	}
 
 	/**
+	 * @param x the left edge, clear of the notch
 	 * @param minY the first free row below the buttons above
 	 * @param blockedTo rows above this are covered right now; the bar hides if it would be there
 	 */
-	void update(Client client, Widget frame, int minY, int blockedTo)
+	void update(Client client, Widget frame, int x, int minY, int blockedTo)
 	{
 		EnumComposition hotkeys = client.getEnum(ENUM_HOTKEYS);
 		if (hotkeys == null)
@@ -105,18 +118,20 @@ final class MobileHotkeys
 			int id = shown.get(i);
 			StructComposition info = client.getStructComposition(hotkeys.getIntValue(id));
 			int top = y + i * PITCH;
-			move(stones[i], (WIDTH - CELL) / 2, top, CELL, CELL);
-			stones[i].setSpriteId(selected(client, id) ? SPRITE_STONE_SELECTED : SPRITE_STONE);
+			move(stones[i], x + (WIDTH - CELL) / 2, top, CELL, CELL);
+			boolean lit = selected(client, id) != (info.getIntValue(PARAM_INVERTED) == 1);
+			stones[i].setSpriteId(lit && nativeOnly(id) == null ? SPRITE_STONE_SELECTED : SPRITE_STONE);
 			stones[i].setAction(0, info.getStringValue(PARAM_NAME));
 			int width = info.getIntValue(PARAM_ICON_WIDTH);
 			int iconHeight = info.getIntValue(PARAM_ICON_HEIGHT);
-			move(icons[i], (WIDTH - width) / 2, top + (CELL - iconHeight) / 2, width, iconHeight);
+			move(icons[i], x + (WIDTH - width) / 2, top + (CELL - iconHeight) / 2, width, iconHeight);
 			icons[i].setSpriteId(icon(client, id, info));
+			icons[i].setOpacity(nativeOnly(id) == null ? 0 : DIMMED);
 		}
 
 		int top = y + shown.size() * PITCH;
-		move(toggle, 0, top, WIDTH, TOGGLE_HEIGHT);
-		move(toggleIcon, (WIDTH - 33) / 2, top + 3, 33, 36);
+		move(toggle, x, top, WIDTH, TOGGLE_HEIGHT);
+		move(toggleIcon, x + (WIDTH - 33) / 2, top + 3, 33, 36);
 		toggle.setSpriteId(collapsed ? SPRITE_TOGGLE_HIDDEN : SPRITE_TOGGLE);
 		toggle.setAction(0, collapsed ? "Show hotkeys" : "Hide hotkeys");
 		toggleIcon.setSpriteId(collapsed ? SPRITE_SHOW : SPRITE_HIDE);
@@ -124,10 +139,10 @@ final class MobileHotkeys
 		toggleIcon.setHidden(false);
 	}
 
-	/** Hides the bar and turns tap-to-drop off, since its button is gone. */
+	/** Hides the bar and goes back to normal play, since the buttons for that are gone. */
 	void hide()
 	{
-		dropping = false;
+		changed.clear();
 		hideWidgets();
 	}
 
@@ -174,7 +189,7 @@ final class MobileHotkeys
 		return button;
 	}
 
-	private static void move(Widget widget, int x, int y, int width, int height)
+	static void move(Widget widget, int x, int y, int width, int height)
 	{
 		if (widget.getOriginalX() != x || widget.getOriginalY() != y
 			|| widget.getOriginalWidth() != width || widget.getOriginalHeight() != height)
@@ -187,7 +202,7 @@ final class MobileHotkeys
 		}
 	}
 
-	/** The player's own picks from the mobile app, as far as they work here. */
+	/** The player's own picks from the mobile app. */
 	private static List<Integer> choose(Client client)
 	{
 		List<Integer> picks = new ArrayList<>();
@@ -211,9 +226,33 @@ final class MobileHotkeys
 
 	private static void add(List<Integer> picks, int id)
 	{
-		if ((id == TAP_TO_DROP || tab(id) != -1 || orb(id) != -1) && !picks.contains(id))
+		if (id >= TAP_TO_DROP && id <= TAG_NPCS && !picks.contains(id))
 		{
 			picks.add(id);
+		}
+	}
+
+	/** For a feature this client doesn't have, the plugin that does the same job. Otherwise null. */
+	private static String nativeOnly(int id)
+	{
+		switch (id)
+		{
+			case MARK_TILES: return "Ground Markers";
+			case GROUND_ITEMS: return "Ground Items";
+			case TAG_NPCS: return "NPC Indicators";
+			default: return null;
+		}
+	}
+
+	private static String message(int id, boolean changed)
+	{
+		switch (id)
+		{
+			case TAP_TO_DROP: return changed ? "Tap-to-drop enabled!" : "Tap-to-drop disabled!";
+			case SINGLE_TAP: return changed ? "Single-tap mode enabled!" : "Single-tap mode disabled!";
+			case WALK: return changed ? "Walk disabled!" : "Walk enabled!";
+			case INTERACTIONS: return changed ? "Interactions disabled!" : "Interactions enabled!";
+			default: return null;
 		}
 	}
 
@@ -255,11 +294,18 @@ final class MobileHotkeys
 
 	private void use(Client client, int id)
 	{
-		if (id == TAP_TO_DROP)
+		if (message(id, false) != null)
 		{
-			dropping = !dropping;
+			if (!changed.remove(id))
+			{
+				changed.add(id);
+			}
+			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message(id, changed.contains(id)), null);
+		}
+		else if (nativeOnly(id) != null)
+		{
 			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
-				dropping ? "Tap-to-drop enabled!" : "Tap-to-drop disabled!", null);
+				"Only the official app has this hotkey. The " + nativeOnly(id) + " plugin does the same job.", null);
 		}
 		else if (tab(id) != -1)
 		{
@@ -277,7 +323,13 @@ final class MobileHotkeys
 		switch (id)
 		{
 			case TAP_TO_DROP:
-				return dropping;
+			case SINGLE_TAP:
+			case WALK:
+			case INTERACTIONS:
+				return changed.contains(id);
+			case MARK_TILES:
+			case GROUND_ITEMS:
+			case TAG_NPCS:
 			case CURE:
 				return false;
 			case QUICK_PRAYERS:
@@ -304,15 +356,63 @@ final class MobileHotkeys
 		}
 	}
 
-	/** With tap-to-drop on, makes Drop what a tap on an inventory item does. */
+	boolean dropping()
+	{
+		return changed.contains(TAP_TO_DROP);
+	}
+
+	/** True if a tap should open the menu: single-tap mode is on and there is more to choose from than Cancel. */
+	boolean tapOpensMenu(Client client)
+	{
+		return changed.contains(SINGLE_TAP) && client.getMenu().getMenuEntries().length > 2;
+	}
+
+	/** Applies walk, interactions and tap-to-drop to what is under the finger. */
 	void sortMenu(Client client)
 	{
-		if (!dropping || client.isMenuOpen())
+		if (changed.isEmpty() || client.isMenuOpen())
 		{
 			return;
 		}
 		Menu menu = client.getMenu();
 		MenuEntry[] entries = menu.getMenuEntries();
+		if (changed.contains(WALK) || changed.contains(INTERACTIONS))
+		{
+			List<MenuEntry> kept = new ArrayList<>();
+			for (MenuEntry entry : entries)
+			{
+				if (!(changed.contains(WALK) && entry.getType() == MenuAction.WALK
+					|| changed.contains(INTERACTIONS) && inWorld(entry.getType())))
+				{
+					kept.add(entry);
+				}
+			}
+			if (kept.size() != entries.length)
+			{
+				entries = kept.toArray(new MenuEntry[0]);
+				menu.setMenuEntries(entries);
+			}
+		}
+		if (changed.contains(TAP_TO_DROP))
+		{
+			dropFirst(menu, entries);
+		}
+	}
+
+	/** Options on objects, NPCs, ground items, players and boats, but not Walk here. */
+	private static boolean inWorld(MenuAction action)
+	{
+		int id = action.getId();
+		return id >= MenuAction.ITEM_USE_ON_GAME_OBJECT.getId() && id <= MenuAction.GROUND_ITEM_FIFTH_OPTION.getId()
+			|| id >= MenuAction.PLAYER_FIRST_OPTION.getId() && id <= MenuAction.PLAYER_EIGHTH_OPTION.getId()
+			|| id >= MenuAction.WORLD_ENTITY_FIRST_OPTION.getId() && id <= MenuAction.WORLD_ENTITY_FIFTH_OPTION.getId()
+			|| id >= MenuAction.GAME_OBJECT_FIFTH_OPTION.getId() && id <= MenuAction.EXAMINE_ITEM_GROUND.getId()
+			|| action == MenuAction.EXAMINE_WORLD_ENTITY;
+	}
+
+	/** Makes Drop what a tap on an inventory item does. */
+	private static void dropFirst(Menu menu, MenuEntry[] entries)
+	{
 		// The last entry is the one a tap uses.
 		int top = entries.length - 1;
 		for (int i = top - 1; i >= 0; i--)

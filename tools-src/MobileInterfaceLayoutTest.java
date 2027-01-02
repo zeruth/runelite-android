@@ -1,5 +1,6 @@
 package net.runelite.client.plugins.mobile;
 
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -107,6 +108,10 @@ public class MobileInterfaceLayoutTest
 		}
 		add(InterfaceID.ToplevelPreEoc.STONE10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
 		add(InterfaceID.ToplevelPreEoc.ICON10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
+		add(InterfaceID.ToplevelPreEoc.HPBAR_HUD, 0, 0, 1, 1, 0, 0, 1, 1, -1);
+		add(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 0, 0, 0, 0, 215, 165, 1, 1, -1);
+		add(InterfaceID.ToplevelPreEoc.NOTIFICATIONS, 0, 10, 1, 0, 178, 100, 0, 0, -1);
+		add(InterfaceID.ToplevelPreEoc.SIDE_BACKGROUND, 0, 0, 1, 1, 2, 2, 1, 1, 897);
 		add(InterfaceID.Chatbox.CONTROLS, 0, 0, 0, 2, 519, 23, 0, 0, -1);
 		add(InterfaceID.Chatbox.CONTROLS_BACKGROUND, 0, 0, 0, 0, 0, 0, 1, 1, -1);
 		for (int i = 0; i < 7; i++)
@@ -303,6 +308,43 @@ public class MobileInterfaceLayoutTest
 		when(client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY)).thenReturn(1);
 		layout.update(client, true, true);
 		assertAt(InterfaceID.Chatbox.CHATDISPLAY, 2, 0, 2, 0, 457, 115);
+	}
+
+	@Test
+	public void gameWindowsStartBelowTheChat()
+	{
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HPBAR_HUD, 58, 165, 0, 0, 58, 165, 1, 1);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 165, 0, 0, 273, 165, 1, 1);
+		assertAt(InterfaceID.ToplevelPreEoc.NOTIFICATIONS, 0, 175, 1, 0, 178, 100, 0, 0);
+		when(client.getVarcIntValue(VarClientID.CHAT_VIEW)).thenReturn(1337);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 58, 0, 0, 0, 273, 165, 1, 1);
+		// Too narrow for a window beside the left buttons.
+		when(frame.getWidth()).thenReturn(740);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 0, 0, 0, 0, 215, 165, 1, 1);
+		layout.restore(client);
+		assertDesktop();
+	}
+
+	@Test
+	public void leftSideStaysClearOfTheNotch()
+	{
+		layout.setNotch(50);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.ToplevelPreEoc.CHAT_CONTAINER, 50, 0, 0, 0, 519, 165);
+		assertAt(InterfaceID.ToplevelPreEoc.HUD_CONTAINER_FRONT, 108, 165, 0, 0, 323, 165, 1, 1);
+		verify(column.get(0)).setOriginalX(50);
+		assertEquals(new Rectangle(108, 480, 519, 0), layout.overlayAnchor());
+		layout.update(client, true, false);
+		assertEquals(null, layout.overlayAnchor());
+	}
+
+	@Test
+	public void panelTurnsRed()
+	{
+		assertArrayEquals(new int[]{0, 0x632F2F, 0x540001}, MobileInterfaceLayout.redden(new int[]{0, 0x206464, 1}));
 	}
 
 	@Test

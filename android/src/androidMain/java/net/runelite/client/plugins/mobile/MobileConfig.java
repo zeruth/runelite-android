@@ -53,21 +53,15 @@ public interface MobileConfig extends Config
 
 	@ConfigItem(keyName = "mobileLayout", name = "Mobile interface", section = mobileInterface, position = 0,
 		description = "Arrange the game interface like the official mobile app. Needs the game's"
-			+ " 'Resizable - Modern' layout. Turn off to return to the desktop interface.")
+			+ " 'Resizable - Modern' layout. Turn off to return to the desktop interface.",
+		warning = "This also turns on the game's own 'simulate mobile' setting, on this device only, so its"
+			+ " interfaces use their mobile versions. Account risk can't be ruled out.")
 	default boolean mobileLayout() { return false; }
 
 	@ConfigItem(keyName = "mobileChatOnTop", name = "Chat at the top", section = mobileInterface, position = 1,
 		description = "With the mobile interface on, put the chat in the top left corner. Overlays docked there may cover it;"
 			+ " drag them elsewhere or turn this off.")
 	default boolean mobileChatOnTop() { return true; }
-
-	@ConfigItem(keyName = "mobileSimulate", name = "Mobile behaviour (test)", section = mobileInterface, position = 2,
-		description = "With the mobile interface on, ask the game's own interfaces to use their mobile versions."
-			+ " Experimental: some may misbehave. Screens already open change when opened again.",
-		warning = "This turns on the game's own 'simulate mobile' setting on this device only. It affects many of the"
-			+ " game's interfaces, including some that send your input to the server. Account risk"
-			+ " can't be ruled out.")
-	default boolean mobileSimulate() { return false; }
 
 	@ConfigItem(keyName = "inventoryScale", name = "Inventory scale", description = "Saved pinch size", hidden = true)
 	default int inventoryScale() { return 100; }

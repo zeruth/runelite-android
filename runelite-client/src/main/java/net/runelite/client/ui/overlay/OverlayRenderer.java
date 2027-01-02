@@ -807,6 +807,11 @@ public class OverlayRenderer extends MouseAdapter
 			overlayPosition = overlay.getPreferredPosition();
 		}
 
+		if (overlayPosition == OverlayPosition.TOP_LEFT && overlayManager.hasChatAnchor())
+		{
+			return OverlayPosition.BOTTOM_LEFT;
+		}
+
 		if (!client.isResized())
 		{
 			// On fixed mode, ABOVE_CHATBOX_RIGHT is in the same location as

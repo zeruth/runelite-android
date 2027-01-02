@@ -589,6 +589,11 @@ private fun GameViewport(modifier: Modifier = Modifier) {
         // and the SurfaceView's last EGL frame stays hidden.
         val rect = canvasRect
         val density = LocalDensity.current
+        if (rect != null && boxSize.width > 0 && boxSize.height > 0 && frameSize.width > 0 && frameSize.height > 0) {
+            val fit = minOf(boxSize.width / frameSize.width.toFloat(), boxSize.height / frameSize.height.toFloat())
+            val gameLeft = ((boxSize.width - frameSize.width * fit) / 2f + rect.x * fit).toInt()
+            net.runelite.client.plugins.mobile.MobileDisplaySettings.setGameArea(gameLeft, (rect.width * fit).toInt())
+        }
         if (glesActive && rect != null && boxSize.width > 0 && boxSize.height > 0 &&
             frameSize.width > 0 && frameSize.height > 0
         ) {

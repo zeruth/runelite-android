@@ -120,6 +120,7 @@ public class OverlayManager
 	private ArrayListMultimap<Object, Overlay> overlayMap = ArrayListMultimap.create();
 
 	private final ConfigManager configManager;
+	private volatile Rectangle chatAnchor;
 	private final RuneLiteConfig runeLiteConfig;
 	private final Client client;
 	private final ChatMessageManager chatMessageManager;
@@ -497,7 +498,7 @@ public class OverlayManager
 	{
 		Dimension d = client.getRealDimensions();
 		Rectangle h = bounds(getHudContainer());
-		Rectangle c = bounds(getChatContainer());
+		Rectangle c = chatAnchor != null ? chatAnchor : bounds(getChatContainer());
 		int ax;
 		switch (originX)
 		{
@@ -550,7 +551,7 @@ public class OverlayManager
 			case CHATBOX_TOP:
 				Widget w = getChatbox();
 				int cy = c.y;
-				if (w != null && w.isSelfHidden())
+				if (chatAnchor == null && w != null && w.isSelfHidden())
 				{
 					cy += w.getBounds().height;
 				}
@@ -561,6 +562,20 @@ public class OverlayManager
 		}
 
 		out.setLocation(ax, ay);
+	}
+
+	/**
+	 * Sets where overlays should take the chatbox to be when it isn't in its usual place at the bottom,
+	 * or null if it is. While set, overlays at the top left go to the bottom left instead.
+	 */
+	public void setChatAnchor(Rectangle chatAnchor)
+	{
+		this.chatAnchor = chatAnchor;
+	}
+
+	boolean hasChatAnchor()
+	{
+		return chatAnchor != null;
 	}
 
 	void computeAbsolutePosition(OverlayOrigin origin, OverlayOriginX originX, OverlayOriginY originY, Point op, Point out)
@@ -594,7 +609,7 @@ public class OverlayManager
 	{
 		Dimension d = client.getRealDimensions();
 		Rectangle h = bounds(getHudContainer());
-		Rectangle c = bounds(getChatContainer());
+		Rectangle c = chatAnchor != null ? chatAnchor : bounds(getChatContainer());
 		int ox;
 		switch (originX)
 		{
@@ -647,7 +662,7 @@ public class OverlayManager
 			case CHATBOX_TOP:
 				Widget w = getChatbox();
 				int cy = c.y;
-				if (w != null && w.isSelfHidden())
+				if (chatAnchor == null && w != null && w.isSelfHidden())
 				{
 					cy += w.getBounds().height;
 				}
