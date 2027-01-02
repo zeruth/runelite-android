@@ -139,6 +139,14 @@ internal fun NavIconStrip(
             }
             Spacer(Modifier.height(4.dp))
             if (!pins.atBottom) PinnedKeyChips(pins.keys, maxKeysHeight)
+            // Not with the mobile interface, which has its own in the game.
+            if (!net.runelite.mp.ui.bridge.SoftKeyboardController.hasGameButton.value)
+            {
+                ModifierChip(label = "⌨️", state = net.runelite.mp.ui.bridge.SoftKeyboardController.isKeyboardVisible.value) {
+                    net.runelite.mp.ui.bridge.SoftKeyboardController.toggle()
+                }
+                Spacer(Modifier.height(4.dp))
+            }
             // Only while a same-version watch has RuneLite open. Engaging it points the
             // Plugins screen at the watch (and tints the chrome blue) until tapped again.
             if (net.runelite.mp.wear.WatchLink.watch != null)

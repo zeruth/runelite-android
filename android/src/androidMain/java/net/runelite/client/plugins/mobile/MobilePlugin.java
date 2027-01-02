@@ -109,6 +109,7 @@ public class MobilePlugin extends Plugin
 				simulation.update(client, false);
 				hideActionText(false);
 				updateKeyboard(false);
+				SoftKeyboardController.INSTANCE.setGameHasButton(false);
 				overlayManager.setChatAnchor(null);
 				inventoryOverlay.setMobileLayout(false);
 			}
@@ -270,6 +271,9 @@ public class MobilePlugin extends Plugin
 		overlayManager.setChatAnchor(shown ? interfaceLayout.overlayAnchor() : null);
 		hideActionText(shown);
 		updateKeyboard(shown);
+		// Logging in needs no keyboard. In the game's other layouts there is no button but the sidebar's.
+		SoftKeyboardController.INSTANCE.setGameHasButton(
+			enabled && (shown || client.getGameState() != GameState.LOGGED_IN));
 
 		if (!enabled)
 		{
