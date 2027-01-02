@@ -277,7 +277,9 @@ if (androidSdkAvailable) {
                 // okio 3 resolves to its okio-jvm variant when a dependency raises it.
                 "com.squareup.okhttp3:okhttp", "com.squareup.okio:okio", "com.squareup.okio:okio-jvm",
                 "org.slf4j:slf4j-api",
-                "net.runelite:discord"
+                "net.runelite:discord",
+                // RuneLiteLAF finds it by name as well; renamed, the sidebar loses its theme.
+                "net.runelite:flatlaf", "net.runelite:flatlaf-extras"
             )
             val artifacts = configurations.getByName("releaseRuntimeClasspath").incoming.artifactView {
                 attributes.attribute(org.gradle.api.attributes.Attribute.of("artifactType", String::class.java), "jar")

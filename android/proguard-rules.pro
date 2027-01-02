@@ -68,6 +68,8 @@
 -keep class net.runelite.mp.compat.regex.** { *; }
 # JdkRetargets shims: the retargeted client and hub jars call them by name and descriptor.
 -keep class net.runelite.mp.compat.jdk.** { *; }
+# @SneakyThrows in hub plugins calls it by name.
+-keep class lombok.Lombok { *; }
 
 # Downloaded hub plugins reach H2 through the parent loader after APK shrinking.
 -keep class org.h2.** { *; }
@@ -266,6 +268,10 @@
 -dontwarn jogamp.**
 -dontwarn org.fife.**
 -dontwarn com.formdev.flatlaf.**
+# FlatLaf names its UI delegates, borders and icons as strings in FlatLaf.properties, and RuneLiteLAF
+# finds each properties file by its class's name. Renamed, every lookup misses without an error and the
+# sidebar falls back to plain Swing: light grey panels, serif HTML text. Plugins link it by name too.
+-keep class com.formdev.flatlaf.** { *; }
 -dontwarn javax.tools.**
 -dontwarn java.beans.**
 -dontwarn java.awt.color.**
