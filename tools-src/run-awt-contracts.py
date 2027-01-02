@@ -264,7 +264,7 @@ def native_library(build):
     if not host:
         raise SystemExit("rustc -vV names no host")
     target = build / "native"
-    done = subprocess.run([cargo, "build", "--release", "--locked", "--quiet", "-j", "4", "--manifest-path", str(NATIVE_CRATE / "Cargo.toml"),
+    done = subprocess.run([cargo, "build", "--release", "--quiet", "-j", "4", "--manifest-path", str(NATIVE_CRATE / "Cargo.toml"),
                            "--target", host.group(1), "--target-dir", str(target)],
                           cwd=REPO, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     library = next(iter(p for p in sorted((target / host.group(1) / "release").glob("*runelite_awt_native.*")) if p.suffix in (".dll", ".so", ".dylib")), None)
