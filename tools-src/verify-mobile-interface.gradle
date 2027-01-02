@@ -6,6 +6,8 @@ gradle.projectsEvaluated {
         dependsOn p.tasks.named('classes')
         source rootProject.file('tools-src/MobileInterfaceLayoutTest.java'),
             rootProject.file('tools-src/MobileSimulationTest.java'),
+            rootProject.file('tools-src/MobileHotkeysTest.java'),
+            rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileHotkeys.java'),
             rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileSimulation.java'),
             rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileInterfaceLayout.java')
         classpath = p.sourceSets.main.output + p.configurations.testRuntimeClasspath

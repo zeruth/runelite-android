@@ -28,6 +28,7 @@ import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.FocusChanged;
 import net.runelite.api.events.PostClientTick;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.ScriptPostFired;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.api.events.GameStateChanged;
@@ -60,6 +61,7 @@ public class MobilePlugin extends Plugin
 		task -> clientThread.invokeLater(task), () -> SoftKeyboardController.INSTANCE.toggle(), chatLayout::restore);
 	private final MobileSimulation simulation = new MobileSimulation();
 	private boolean layoutHintShown;
+	private boolean actionTextHidden;
 	private volatile boolean active;
 
 	@Override
@@ -86,6 +88,7 @@ public class MobilePlugin extends Plugin
 				chatLayout.restore();
 				interfaceLayout.restore(client);
 				simulation.update(client, false);
+				hideActionText(false);
 				inventoryOverlay.setMobileLayout(false);
 			}
 		});
@@ -194,6 +197,7 @@ public class MobilePlugin extends Plugin
 		boolean shown = interfaceLayout.update(client, enabled, config.mobileChatOnTop());
 		inventoryOverlay.setMobileLayout(shown);
 		simulation.update(client, shown && config.mobileSimulate());
+		hideActionText(shown);
 
 		if (!enabled)
 		{
@@ -208,6 +212,31 @@ public class MobilePlugin extends Plugin
 				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
 					"The mobile interface needs the 'Resizable - Modern' layout. You can choose it in the game's display settings.", null);
 			}
+		}
+	}
+
+	/** The text in the top left corner naming what a tap does, which would cover the left buttons. */
+	private void hideActionText(boolean hide)
+	{
+		if (hide && client.isMouseoverTextEnabled())
+		{
+			client.setMouseoverTextEnabled(false);
+			actionTextHidden = true;
+		}
+		else if (!hide && actionTextHidden)
+		{
+			client.setMouseoverTextEnabled(true);
+			actionTextHidden = false;
+		}
+	}
+
+	// After Menu Entry Swapper, so its choice for an item does not replace Drop.
+	@Subscribe(priority = -1)
+	public void onPostMenuSort(PostMenuSort event)
+	{
+		if (active)
+		{
+			interfaceLayout.hotkeys().sortMenu(client);
 		}
 	}
 

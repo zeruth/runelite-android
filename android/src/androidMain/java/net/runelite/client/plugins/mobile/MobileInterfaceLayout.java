@@ -86,7 +86,7 @@ final class MobileInterfaceLayout
 	private static final int SPRITE_KEYBOARD = 4794;
 	private static final int LOGOUT_TAB = 10;
 	/** Opens a side panel, or closes it with -1. */
-	private static final int SCRIPT_OPEN_TAB = 915;
+	static final int SCRIPT_OPEN_TAB = 915;
 	/** What a chat tab runs when tapped (option, tab); tapping the open one closes the chat. */
 	private static final int SCRIPT_CHAT_TAB = 175;
 	private static final int CHAT_CLOSED = 1337;
@@ -129,11 +129,13 @@ final class MobileInterfaceLayout
 	/** {stone, icon} for each button of the left column. */
 	private final Widget[][] column = new Widget[3][];
 	private boolean ownsChat;
+	private boolean shown;
 	private int lastChatTab;
 
 	private final Executor later;
 	private final Runnable toggleKeyboard;
 	private final Runnable releaseChat;
+	private final MobileHotkeys hotkeys;
 
 	/**
 	 * @param later runs a task on the client thread, outside the script that handled the click
@@ -145,6 +147,12 @@ final class MobileInterfaceLayout
 		this.later = later;
 		this.toggleKeyboard = toggleKeyboard;
 		this.releaseChat = releaseChat;
+		hotkeys = new MobileHotkeys(later);
+	}
+
+	MobileHotkeys hotkeys()
+	{
+		return hotkeys;
 	}
 
 	/** True while the chat has the mobile layout. */
@@ -156,6 +164,11 @@ final class MobileInterfaceLayout
 	/** True when the layout is showing. Call on the client thread, once per frame. */
 	boolean update(Client client, boolean enabled, boolean chatOnTop)
 	{
+		if (enabled && client.getGameState() == GameState.LOADING)
+		{
+			// The interface stays up while a new area loads.
+			return shown;
+		}
 		if (!enabled || client.getGameState() != GameState.LOGGED_IN
 			|| client.getTopLevelInterfaceId() != InterfaceID.TOPLEVEL_PRE_EOC || !loadSprites(client))
 		{
@@ -238,11 +251,15 @@ final class MobileInterfaceLayout
 			place(client.getWidget(InterfaceID.ToplevelPreEoc.ICON10), 0, 0, 0, 0, 0, 0);
 		}
 
+		hotkeys.update(client, frame, COLUMN_Y + column.length * CELL_PITCH + 5,
+			top && dialogue ? CHAT_HEIGHT : 0);
+
 		if (release(keep) | chatMoved)
 		{
 			// Wraps the messages again for the new width.
 			client.refreshChat();
 		}
+		shown = true;
 		return true;
 	}
 
@@ -282,7 +299,8 @@ final class MobileInterfaceLayout
 		// A closed mobile chat has no tabs either; the column's button opens it again.
 		placeLayer(client.getWidget(InterfaceID.Chatbox.CONTROLS), 0, 0, ABSOLUTE_END, 0,
 			open ? width : 0, open ? tabsHeight : 0);
-		place(client.getWidget(InterfaceID.Chatbox.CONTROLS_BACKGROUND_GRAPHIC), 0, 0, 0, 0, width, tabsHeight);
+		// The mobile tabs have nothing behind them.
+		placeLayer(client.getWidget(InterfaceID.Chatbox.CONTROLS_BACKGROUND), 0, 0, 0, 0, 0, 0);
 		for (int i = 0; i < CHAT_TABS.length; i++)
 		{
 			placeLayer(client.getWidget(CHAT_TABS[i][0]), 6 + (CHAT_TABS.length - 1 - i) * CHAT_TAB_PITCH, 0,
@@ -300,8 +318,11 @@ final class MobileInterfaceLayout
 			ABSOLUTE_END, 0, CHAT_WIDTH, CHAT_AREA_HEIGHT);
 		moved |= placeLayer(client.getWidget(InterfaceID.Chatbox.CHAT_BACKGROUND), 0, 0, ABSOLUTE_END, 0,
 			width, CHAT_AREA_HEIGHT);
-		moved |= placeLayer(client.getWidget(InterfaceID.Chatbox.CHATDISPLAY), 2, 0, ABSOLUTE_END, 0,
-			width - 4, CHAT_AREA_HEIGHT);
+		// The parchment has a frame for the text to clear, as on desktop; the see-through chat has none.
+		boolean framed = client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 0;
+		int insetX = framed ? 7 : 2, insetY = framed ? 6 : 0;
+		moved |= placeLayer(client.getWidget(InterfaceID.Chatbox.CHATDISPLAY), insetX, insetY, ABSOLUTE_END, 0,
+			width - 2 * insetX, CHAT_AREA_HEIGHT - 2 * insetY);
 		return moved;
 	}
 
@@ -375,7 +396,7 @@ final class MobileInterfaceLayout
 			child(layer, (COLUMN_WIDTH - iconWidth) / 2, y + iconY, iconWidth, iconHeight)};
 	}
 
-	private static Widget child(Widget layer, int x, int y, int width, int height)
+	static Widget child(Widget layer, int x, int y, int width, int height)
 	{
 		Widget child = layer.createChild(-1, WidgetType.GRAPHIC);
 		child.setOriginalX(x);
@@ -425,7 +446,9 @@ final class MobileInterfaceLayout
 			client.refreshChat();
 		}
 		ownsChat = false;
+		shown = false;
 		hideColumn();
+		hotkeys.hide();
 		if (clickThroughLayer != null)
 		{
 			clickThroughLayer.setNoClickThrough(true);

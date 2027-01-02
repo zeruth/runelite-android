@@ -108,7 +108,7 @@ public class MobileInterfaceLayoutTest
 		add(InterfaceID.ToplevelPreEoc.STONE10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
 		add(InterfaceID.ToplevelPreEoc.ICON10, 2, 2, 2, 0, 26, 23, 0, 0, 542);
 		add(InterfaceID.Chatbox.CONTROLS, 0, 0, 0, 2, 519, 23, 0, 0, -1);
-		add(InterfaceID.Chatbox.CONTROLS_BACKGROUND_GRAPHIC, 0, 0, 0, 1, 519, 23, 0, 0, 1018);
+		add(InterfaceID.Chatbox.CONTROLS_BACKGROUND, 0, 0, 0, 0, 0, 0, 1, 1, -1);
 		for (int i = 0; i < 7; i++)
 		{
 			int tab = i == 0 ? InterfaceID.Chatbox.CHAT_ALL : InterfaceID.Chatbox.CHAT_GAME + (i - 1) * 4;
@@ -295,10 +295,28 @@ public class MobileInterfaceLayoutTest
 		assertEquals(5780, box(InterfaceID.Chatbox.CHAT_ALL_GRAPHIC).v[SPRITE]);
 		assertEquals(5779, box(InterfaceID.Chatbox.CHAT_GAME_GRAPHIC).v[SPRITE]);
 		assertAt(InterfaceID.Chatbox.CHATAREA, 0, 30, 2, 0, 519, 115);
-		assertAt(InterfaceID.Chatbox.CHATDISPLAY, 2, 0, 2, 0, 457, 115);
+		assertAt(InterfaceID.Chatbox.CHATDISPLAY, 7, 6, 2, 0, 447, 103);
+		assertAt(InterfaceID.Chatbox.CONTROLS_BACKGROUND, 0, 0, 0, 0, 0, 0, 0, 0);
 		layout.update(client, true, true);
 		verify(client, times(1)).refreshChat();
 		verify(releaseChat, times(1)).run();
+		when(client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY)).thenReturn(1);
+		layout.update(client, true, true);
+		assertAt(InterfaceID.Chatbox.CHATDISPLAY, 2, 0, 2, 0, 457, 115);
+	}
+
+	@Test
+	public void loadingAnAreaKeepsTheLayout()
+	{
+		when(client.getGameState()).thenReturn(GameState.LOADING);
+		assertFalse(layout.update(client, true, true));
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		layout.update(client, true, true);
+		when(client.getGameState()).thenReturn(GameState.LOADING);
+		assertTrue(layout.update(client, true, true));
+		assertEquals(85, box(InterfaceID.ToplevelPreEoc.SIDE_STATIC_LAYER).v[WIDTH]);
+		assertFalse(layout.update(client, false, true));
+		assertDesktop();
 	}
 
 	@Test
