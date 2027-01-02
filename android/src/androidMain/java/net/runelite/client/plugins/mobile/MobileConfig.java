@@ -61,6 +61,14 @@ public interface MobileConfig extends Config
 			+ " drag them elsewhere or turn this off.")
 	default boolean mobileChatOnTop() { return true; }
 
+	@ConfigItem(keyName = "mobileSimulate", name = "Mobile behaviour (test)", section = mobileInterface, position = 2,
+		description = "With the mobile interface on, ask the game's own interfaces to use their mobile versions."
+			+ " Experimental: some may misbehave. Screens already open change when opened again.",
+		warning = "This turns on the game's own 'simulate mobile' setting on this device only. It affects many of the"
+			+ " game's interfaces, including some that send your input to the server. Account risk"
+			+ " can't be ruled out.")
+	default boolean mobileSimulate() { return false; }
+
 	@ConfigItem(keyName = "inventoryScale", name = "Inventory scale", description = "Saved pinch size", hidden = true)
 	default int inventoryScale() { return 100; }
 

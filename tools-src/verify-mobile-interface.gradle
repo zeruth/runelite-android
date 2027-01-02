@@ -5,6 +5,8 @@ gradle.projectsEvaluated {
     def compile = p.tasks.register('compileMobileInterfaceCheck', JavaCompile) {
         dependsOn p.tasks.named('classes')
         source rootProject.file('tools-src/MobileInterfaceLayoutTest.java'),
+            rootProject.file('tools-src/MobileSimulationTest.java'),
+            rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileSimulation.java'),
             rootProject.file('android/src/androidMain/java/net/runelite/client/plugins/mobile/MobileInterfaceLayout.java')
         classpath = p.sourceSets.main.output + p.configurations.testRuntimeClasspath
         destinationDirectory = out

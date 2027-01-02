@@ -12,6 +12,7 @@ import net.runelite.api.SpritePixels;
 import net.runelite.api.WidgetNode;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
 import org.junit.Before;
@@ -311,6 +312,17 @@ public class MobileInterfaceLayoutTest
 		verify(column.get(4)).setHidden(true);
 		tap(1);
 		verify(client).runScript(175, 1, 3);
+	}
+
+	@Test
+	public void chatClosesWithMobileBehaviourOn()
+	{
+		when(client.getVarbitValue(VarbitID.OSM_SIMULATE)).thenReturn(1);
+		layout.update(client, true, true);
+		tap(1);
+		verify(client).setVarcIntValue(VarClientID.CHAT_VIEW, 1337);
+		verify(client).runScript(923);
+		verify(client, never()).runScript(175, 1, 0);
 	}
 
 	@Test

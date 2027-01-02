@@ -12,6 +12,7 @@ import net.runelite.api.GameState;
 import net.runelite.api.SpritePixels;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.JavaScriptCallback;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetPositionMode;
@@ -89,6 +90,8 @@ final class MobileInterfaceLayout
 	/** What a chat tab runs when tapped (option, tab); tapping the open one closes the chat. */
 	private static final int SCRIPT_CHAT_TAB = 175;
 	private static final int CHAT_CLOSED = 1337;
+	private static final int SCRIPT_CHAT_VISIBILITY = 923;
+	private static final int SCRIPT_CHAT_TAB_SPRITES = 178;
 
 	// The mobile chat: channel tabs on top, and room at the left for the column.
 	private static final int CHAT_TABS_HEIGHT = 30;
@@ -326,7 +329,7 @@ final class MobileInterfaceLayout
 			columnLayer = layer;
 			button(layer, 0, 33, 36, 2, () -> client.runScript(SCRIPT_OPEN_TAB,
 				client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) == LOGOUT_TAB ? -1 : LOGOUT_TAB));
-			button(layer, 1, 32, 32, 4, () -> client.runScript(SCRIPT_CHAT_TAB, 1, lastChatTab));
+			button(layer, 1, 32, 32, 4, () -> toggleChat(client));
 			button(layer, 2, 33, 36, 1, toggleKeyboard);
 			column[0][1].setSpriteId(SPRITE_LOGOUT);
 			column[1][1].setSpriteId(SPRITE_CHAT);
@@ -345,6 +348,20 @@ final class MobileInterfaceLayout
 			column[i][0].setHidden(hidden);
 			column[i][1].setHidden(hidden);
 		}
+	}
+
+	private void toggleChat(Client client)
+	{
+		if (client.getVarbitValue(VarbitID.OSM_SIMULATE) == 1
+			&& client.getVarcIntValue(VarClientID.CHAT_VIEW) != CHAT_CLOSED)
+		{
+			// The mobile version of the tab script may not close the chat, so take the same steps here.
+			client.setVarcIntValue(VarClientID.CHAT_VIEW, CHAT_CLOSED);
+			client.runScript(SCRIPT_CHAT_VISIBILITY);
+			client.runScript(SCRIPT_CHAT_TAB_SPRITES);
+			return;
+		}
+		client.runScript(SCRIPT_CHAT_TAB, 1, lastChatTab);
 	}
 
 	private void button(Widget layer, int row, int iconWidth, int iconHeight, int iconY, Runnable action)

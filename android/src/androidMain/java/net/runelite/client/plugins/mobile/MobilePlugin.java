@@ -58,6 +58,7 @@ public class MobilePlugin extends Plugin
 	private final MobileChatLayout chatLayout = new MobileChatLayout();
 	private final MobileInterfaceLayout interfaceLayout = new MobileInterfaceLayout(
 		task -> clientThread.invokeLater(task), () -> SoftKeyboardController.INSTANCE.toggle(), chatLayout::restore);
+	private final MobileSimulation simulation = new MobileSimulation();
 	private boolean layoutHintShown;
 	private volatile boolean active;
 
@@ -84,6 +85,7 @@ public class MobilePlugin extends Plugin
 			{
 				chatLayout.restore();
 				interfaceLayout.restore(client);
+				simulation.update(client, false);
 				inventoryOverlay.setMobileLayout(false);
 			}
 		});
@@ -189,7 +191,9 @@ public class MobilePlugin extends Plugin
 			return;
 		}
 		boolean enabled = config.mobileLayout();
-		inventoryOverlay.setMobileLayout(interfaceLayout.update(client, enabled, config.mobileChatOnTop()));
+		boolean shown = interfaceLayout.update(client, enabled, config.mobileChatOnTop());
+		inventoryOverlay.setMobileLayout(shown);
+		simulation.update(client, shown && config.mobileSimulate());
 
 		if (!enabled)
 		{
