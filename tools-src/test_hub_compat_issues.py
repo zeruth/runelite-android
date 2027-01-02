@@ -76,6 +76,17 @@ class IssuesTest(unittest.TestCase):
             self.assertEqual(again['signatures']['class java/awt/Robot'],
                              {'bucket': 'dialogs/windows/desktop', 'status': 'documented', 'note': 'kept'})
 
+    def test_shelved_owner_is_documented_and_never_fails(self):
+        meta = {'generatedAt': 'now', 'hubVersion': '1.0', 'hostSources': [], 'surfaceFingerprint': 'x'}
+        results = {'gl': {'classes': 1, 'unresolved': [('class', 'org/lwjgl/opengl/GL99', '', '', 1)]}}
+        report = scan.build_report(results, [{'internalName': 'gl'}], [], {'gl': 1}, meta)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(issues.check(report, {'signatures': {}}, os.path.join(tmp, 'p.json')), 0)
+        entry = issues.proposed_baseline(report, {'signatures': {}})['signatures']['class org/lwjgl/opengl/GL99']
+        self.assertEqual(entry['status'], 'documented')
+        self.assertIn('OpenGL', entry['note'])
+        self.assertIsNone(issues.shelved_note('sun/misc/UnsafeOther'))
+
     def test_partial_scan_warning(self):
         report = fixture_report()
         self.assertIsNotNone(issues.partial_scan_warning(report, {'pluginsScanned': 100}))

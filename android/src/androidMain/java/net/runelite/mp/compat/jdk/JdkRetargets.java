@@ -102,6 +102,10 @@ public final class JdkRetargets {
         // ProcessHandle.Info.command(): the login packet's NUL guard; the receiver passes as Object.
         onInterface("java/lang/ProcessHandle$Info", "command", "()Ljava/util/Optional;", PROCESS, "command", "(Ljava/lang/Object;)Ljava/util/Optional;");
 
+        // Process, JDK 9: Android's SDK gained pid() only after API 37.0 and has no onExit().
+        onVirtual("java/lang/Process", "pid", "()J", PROCESS);
+        onVirtual("java/lang/Process", "onExit", "()Ljava/util/concurrent/CompletableFuture;", PROCESS);
+
         relocate("java/lang/Runtime$Version", PKG + "RuntimeVersion");
     }
 

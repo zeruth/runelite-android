@@ -249,6 +249,24 @@ class ResolutionTest(SurfaceFixture):
         self.assertFalse(resolver.has_member('java/nio/ByteBuffer', 'slice', '()Ljava/nio/ByteBuffer;', False))
         self.assertFalse(resolver.has_member('java/nio/ByteBuffer', 'flip', '(I)Ljava/nio/ByteBuffer;', False))
 
+    def test_retargeted_calls_resolve(self):
+        plugin = ClassWriter('com/example/Plugin')
+        keyset = 'java/util/concurrent/ConcurrentHashMap'
+        plugin.method_ref(keyset, 'keySet', '()L%s$KeySetView;' % keyset)
+        plugin.method_ref(keyset, 'keySet', '(Ljava/lang/Object;)L%s$KeySetView;' % keyset)  # no row: a gap
+        got = scan.unresolved_references(self.surface, [scan.parse_class(plugin.build())])
+        self.assertEqual([k[2:] for k in got if k[0].startswith('method')],
+                         [('keySet', '(Ljava/lang/Object;)L%s$KeySetView;' % keyset)])
+
+    def test_classified_library_jar(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = os.path.join(home, 'caches', 'modules-2', 'files-2.1', 'org.xerial', 'sqlite-jdbc', '1.0', 'hash')
+            os.makedirs(folder)
+            for name in ('sqlite-jdbc-1.0-natives-android.jar', 'sqlite-jdbc-1.0-without-natives.jar'):
+                open(os.path.join(folder, name), 'wb').close()
+            for version in ('1.0', None):
+                self.assertTrue(scan.find_gradle_lib('org.xerial', 'sqlite-jdbc', version, home).endswith('-without-natives.jar'))
+
     def test_member_on_plugin_subclass_is_attributed_to_missing_ancestor(self):
         ui = ClassWriter('com/example/MyComboBoxUI', superclass='javax/swing/plaf/basic/BasicComboBoxUI')
         ui.method('<init>', '()V')

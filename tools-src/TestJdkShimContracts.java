@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import net.runelite.mp.compat.jdk.JdkFiles;
+import net.runelite.mp.compat.jdk.JdkProcess;
 import net.runelite.mp.compat.jdk.JdkRegex;
 import net.runelite.mp.compat.jdk.JdkStrings;
 import net.runelite.mp.compat.jdk.RuntimeVersion;
@@ -123,6 +124,16 @@ public class TestJdkShimContracts {
         }
         check("Version.compare", () -> Integer.signum(Runtime.Version.parse("11.0.2").compareTo(Runtime.Version.parse("11.0.10"))),
                 () -> Integer.signum(RuntimeVersion.parse("11.0.2").compareTo(RuntimeVersion.parse("11.0.10"))));
+
+        String launcher = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        check("Process.onExit", () -> new ProcessBuilder(launcher, "-version").start().onExit().get(30, java.util.concurrent.TimeUnit.SECONDS).exitValue(),
+                () -> JdkProcess.onExit(new ProcessBuilder(launcher, "-version").start()).get(30, java.util.concurrent.TimeUnit.SECONDS).exitValue());
+        check("Process.onExit same process", () -> { Process p = new ProcessBuilder(launcher, "-version").start(); return p.onExit().get() == p; },
+                () -> { Process p = new ProcessBuilder(launcher, "-version").start(); return JdkProcess.onExit(p).get() == p; });
+        Process running = new ProcessBuilder(launcher, "-version").start();
+        check("Process.pid", () -> running.pid(), () -> JdkProcess.pid(running));
+        check("Process.pid null", () -> ((Process) null).pid(), () -> JdkProcess.pid(null));
+        check("Process.onExit null", () -> ((Process) null).onExit(), () -> JdkProcess.onExit(null));
 
         System.out.println(cases + " cases, " + failures + " failures");
         if (failures != 0) {

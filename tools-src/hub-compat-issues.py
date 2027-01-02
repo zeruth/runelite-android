@@ -38,6 +38,32 @@ ISSUES = dict((62 + i, b) for i, b in enumerate(scan.BUCKETS[:11]))
 
 UNRESOLVED, DOCUMENTED, RESOLVED = 'unresolved', 'documented', 'resolved'
 
+# Gaps closed for good: (owner or prefix ending in '/', why). They are documented in the baseline
+# by themselves and a new signature of theirs does not fail the gate. Two kinds belong here: what
+# Android cannot have, and what desktop RuneLite does not have either, where the plugin behaves the
+# same on both. Anything the app could provide does not.
+_DESKTOP_TOO = 'not on desktop RuneLite either: '
+SHELVED = [
+    ('org/lwjgl/', 'desktop OpenGL/OpenCL; the plugin installer refuses these plugins'),
+    ('com/jogamp/', 'desktop OpenGL; the plugin installer refuses these plugins'),
+    ('com/sun/jna/', 'calls Windows or macOS system libraries'),
+    ('com/sun/management/', 'HotSpot diagnostics; ART is not HotSpot'),
+    ('javax/lang/model/', 'compiler API, named only by build-time annotations'),
+    ('sun/misc/Unsafe', 'on every device, but hidden from the SDK this scan reads'),
+    ('com/google/api/client/', _DESKTOP_TOO + 'OAuth parts of a bundled Google client'),
+    ('org/apache/http/', _DESKTOP_TOO + 'optional transport of a bundled Google client'),
+    ('javax/servlet/', _DESKTOP_TOO + 'web server parts of a bundled library'),
+    ('jakarta/servlet/', _DESKTOP_TOO + 'web server parts of a bundled library'),
+    ('net/runelite/cache/', _DESKTOP_TOO + "RuneLite's cache reader, a developer tool"),
+]
+
+
+def shelved_note(owner):
+    for pattern, note in SHELVED:
+        if owner.startswith(pattern) if pattern.endswith('/') else owner == pattern:
+            return note
+    return None
+
 
 def entry_key(e):
     return scan.sig_key(e['kind'], e['owner'], e['name'], e['descriptor'])
@@ -138,6 +164,10 @@ def proposed_baseline(report, baseline):
         if prev and baseline_status(prev) == DOCUMENTED:
             info['status'] = DOCUMENTED
             info['note'] = prev.get('note', '')
+        note = shelved_note(e['owner'])
+        if note:
+            info['status'] = DOCUMENTED
+            info['note'] = note
         sigs[key] = info
     return {
         'comment': 'Accepted hub-compat-scan signatures; see docs/hub-compat.md. '
@@ -160,7 +190,7 @@ def check(report, baseline, proposed_path):
     """Exit status 1 when the report has a signature the baseline does not list."""
     write_json(proposed_path, proposed_baseline(report, baseline))
     known = baseline['signatures']
-    new = [e for e in report['unresolved'] if entry_key(e) not in known]
+    new = [e for e in report['unresolved'] if entry_key(e) not in known and not shelved_note(e['owner'])]
     present = set(entry_key(e) for e in report['unresolved'])
     gone = sorted(k for k in known if k not in present)
     if gone:
@@ -177,7 +207,7 @@ def check(report, baseline, proposed_path):
               % len(new))
         print('proposed baseline: %s' % proposed_path)
         return 1
-    print('hub-compat: %d unresolved, all in the baseline (%d entries, %d now resolved)'
+    print('hub-compat: %d unresolved, all in the baseline or shelved (%d entries, %d now resolved)'
           % (len(report['unresolved']), len(known), len(gone)))
     return 0
 

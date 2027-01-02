@@ -44,14 +44,17 @@ internal data class ExternalPluginEntry(
 internal object ExternalPluginBridge
 {
     /** Hub plugins that convert and load but can't work on Android: desktop OpenGL renderers
-     *  (the client already renders through GLES) and microphone/process access. The jar scan
+     *  (the client already renders through GLES) and microphone, process or macOS access. The jar scan
      *  in [net.runelite.mp.plugins.PluginDexer] catches other LWJGL/JOGL users at install. */
     private val ANDROID_UNAVAILABLE = mapOf(
         "117hd" to "Not available on Android — use the built-in 117 HD renderer",
         "gpu-experimental" to "Not available on Android (desktop OpenGL renderer)",
+        "gpu-legacy" to "Not available on Android (desktop OpenGL renderer)",
+        "kill-clips" to "Not available on Android (records through desktop OpenGL)",
+        "native-mac-notifications" to "Not available on Android (macOS only)",
+        "naturalspeech" to "Not available on Android (needs the Piper desktop program)",
         "voicescape-communication" to "Not available on Android (needs desktop audio capture)",
         "proximity-chat" to "Not available on Android (needs desktop audio capture)",
-        "quest-voiceover" to "Not available on Android (needs desktop audio capture)",
         "process-monitor" to "Not available on Android (needs desktop process access)",
     )
 

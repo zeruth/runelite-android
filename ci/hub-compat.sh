@@ -9,7 +9,7 @@ set -e -x
 ./gradlew --build-cache \
   ':android-awt:compileReleaseJavaWithJavac' \
   ':android:compileReleaseJavaWithJavac' \
-  ':android:resolveHubHostLibraries' \
+  ':android:resolveHubHostLibraries' ':android:androidH2' \
   ':client:jar' ':runelite-api:jar'
 
 # CI.yml restores build/hub-cache, so only new or updated plugin jars are downloaded;
