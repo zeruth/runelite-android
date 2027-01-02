@@ -248,6 +248,9 @@ public class TestMenuContracts {
             menu.setLocation(350, 0);
             check(new Point(-50, -80).equals(menu.origin()), "no room right: the popup aligns to the menu's right edge, got " + menu.origin());
 
+            // Metal shifts submenus by (-4, -3); this is about the side they open on.
+            javax.swing.UIManager.put("Menu.submenuPopupOffsetX", 0);
+            javax.swing.UIManager.put("Menu.submenuPopupOffsetY", 0);
             JPopupMenu context = new JPopupMenu();
             Menu sub = new Menu("More");
             context.add(sub);

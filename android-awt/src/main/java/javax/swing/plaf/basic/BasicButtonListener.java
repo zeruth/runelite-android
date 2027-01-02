@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2012, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,33 +22,19 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package javax.swing.plaf.basic;
 
-import java.awt.event.ActionEvent;
-import java.awt.event.FocusEvent;
-import java.awt.event.FocusListener;
-import java.awt.event.InputEvent;
-import java.awt.event.MouseEvent;
-import java.awt.event.MouseListener;
-import java.awt.event.MouseMotionListener;
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
-import javax.swing.AbstractAction;
-import javax.swing.AbstractButton;
-import javax.swing.Action;
-import javax.swing.ActionMap;
-import javax.swing.ButtonModel;
-import javax.swing.InputMap;
-import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JRootPane;
-import javax.swing.KeyStroke;
-import javax.swing.LookAndFeel;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
+import sun.swing.DefaultLookup;
+import sun.swing.SwingUtilities2;
+import sun.swing.UIAction;
+import java.awt.*;
+import java.awt.event.*;
+import java.beans.*;
+import javax.swing.*;
+import javax.swing.event.*;
 import javax.swing.plaf.ActionMapUIResource;
+import javax.swing.plaf.ButtonUI;
 import javax.swing.plaf.ComponentInputMapUIResource;
 
 /**
@@ -57,54 +43,55 @@ import javax.swing.plaf.ComponentInputMapUIResource;
  * @author Jeff Dinkins
  * @author Arnaud Weber (keyboard UI support)
  */
+
 public class BasicButtonListener implements MouseListener, MouseMotionListener,
                                    FocusListener, ChangeListener, PropertyChangeListener
 {
     private long lastPressedTimestamp = -1;
     private boolean shouldDiscardRelease = false;
 
-    /** The Basic L&amp;F focus bindings, used when the look and feel defines none. */
-    private static final Object[] DEFAULT_FOCUS_BINDINGS = {
-        "SPACE", "pressed",
-        "released SPACE", "released",
-    };
-
     /**
      * Populates Buttons actions.
      */
-    static void loadActionMap(ActionMap map) {
-        map.put(Actions.PRESS, new Actions(Actions.PRESS));
-        map.put(Actions.RELEASE, new Actions(Actions.RELEASE));
+    static void loadActionMap(LazyActionMap map) {
+        map.put(new Actions(Actions.PRESS));
+        map.put(new Actions(Actions.RELEASE));
     }
+
 
     public BasicButtonListener(AbstractButton b) {
     }
 
     public void propertyChange(PropertyChangeEvent e) {
         String prop = e.getPropertyName();
-        if (AbstractButton.MNEMONIC_CHANGED_PROPERTY.equals(prop)) {
-            updateMnemonicBinding((AbstractButton) e.getSource());
-        } else if (AbstractButton.CONTENT_AREA_FILLED_CHANGED_PROPERTY.equals(prop)) {
-            checkOpacity((AbstractButton) e.getSource());
+        if(prop == AbstractButton.MNEMONIC_CHANGED_PROPERTY) {
+            updateMnemonicBinding((AbstractButton)e.getSource());
+        }
+        else if(prop == AbstractButton.CONTENT_AREA_FILLED_CHANGED_PROPERTY) {
+            checkOpacity((AbstractButton) e.getSource() );
+        }
+        else if(prop == AbstractButton.TEXT_CHANGED_PROPERTY ||
+                "font" == prop || "foreground" == prop) {
+            AbstractButton b = (AbstractButton) e.getSource();
+            BasicHTML.updateRenderer(b, b.getText());
         }
     }
 
     protected void checkOpacity(AbstractButton b) {
-        b.setOpaque(b.isContentAreaFilled());
+        b.setOpaque( b.isContentAreaFilled() );
     }
 
     /**
      * Register default key actions: pressing space to "click" a
-     * button and registering the keyboard mnemonic (if any).
+     * button and registring the keyboard mnemonic (if any).
      */
     public void installKeyboardActions(JComponent c) {
-        AbstractButton b = (AbstractButton) c;
+        AbstractButton b = (AbstractButton)c;
         // Update the mnemonic binding.
         updateMnemonicBinding(b);
 
-        ActionMap map = new ActionMapUIResource();
-        loadActionMap(map);
-        SwingUtilities.replaceUIActionMap(c, map);
+        LazyActionMap.installLazyActionMap(c, BasicButtonListener.class,
+                                           "Button.actionMap");
 
         InputMap km = getInputMap(JComponent.WHEN_FOCUSED, c);
 
@@ -127,17 +114,12 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
      */
     InputMap getInputMap(int condition, JComponent c) {
         if (condition == JComponent.WHEN_FOCUSED) {
-            String prefix = "Button.";
-            if (c instanceof AbstractButton
-                    && ((AbstractButton) c).getUI() instanceof BasicButtonUI) {
-                prefix = ((BasicButtonUI) ((AbstractButton) c).getUI()).getPropertyPrefix();
+            BasicButtonUI ui = (BasicButtonUI)BasicLookAndFeel.getUIOfType(
+                         ((AbstractButton)c).getUI(), BasicButtonUI.class);
+            if (ui != null) {
+                return (InputMap)DefaultLookup.get(
+                             c, ui, ui.getPropertyPrefix() + "focusInputMap");
             }
-            Object map = UIManager.get(prefix + "focusInputMap");
-            if (map instanceof InputMap) {
-                return (InputMap) map;
-            }
-            return LookAndFeel.makeInputMap(map instanceof Object[]
-                    ? (Object[]) map : DEFAULT_FOCUS_BINDINGS);
         }
         return null;
     }
@@ -148,7 +130,7 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
      */
     void updateMnemonicBinding(AbstractButton b) {
         int m = b.getMnemonic();
-        if (m != 0) {
+        if(m != 0) {
             InputMap map = SwingUtilities.getUIInputMap(
                                 b, JComponent.WHEN_IN_FOCUSED_WINDOW);
 
@@ -158,12 +140,22 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
                                JComponent.WHEN_IN_FOCUSED_WINDOW, map);
             }
             map.clear();
-            map.put(KeyStroke.getKeyStroke(m, InputEvent.ALT_MASK, false),
+            map.put(KeyStroke.getKeyStroke(m, BasicLookAndFeel.getFocusAcceleratorKeyMask(), false),
                     "pressed");
-            map.put(KeyStroke.getKeyStroke(m, InputEvent.ALT_MASK, true),
+            map.put(KeyStroke.getKeyStroke(m, SwingUtilities2.setAltGraphMask
+                            (BasicLookAndFeel.getFocusAcceleratorKeyMask()),
+                    false),
+                    "pressed");
+
+            map.put(KeyStroke.getKeyStroke(m, BasicLookAndFeel.getFocusAcceleratorKeyMask(), true),
+                    "released");
+            map.put(KeyStroke.getKeyStroke(m,
+                    SwingUtilities2.setAltGraphMask
+                            (BasicLookAndFeel.getFocusAcceleratorKeyMask()), true),
                     "released");
             map.put(KeyStroke.getKeyStroke(m, 0, true), "released");
-        } else {
+        }
+        else {
             InputMap map = SwingUtilities.getUIInputMap(b, JComponent.
                                              WHEN_IN_FOCUSED_WINDOW);
             if (map != null) {
@@ -179,12 +171,18 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
 
     public void focusGained(FocusEvent e) {
         AbstractButton b = (AbstractButton) e.getSource();
-        if (b instanceof JButton && ((JButton) b).isDefaultCapable()) {
-            JRootPane root = SwingUtilities.getRootPane(b);
-            if (root != null && defaultButtonFollowsFocus(b)) {
-                root.putClientProperty("temporaryDefaultButton", b);
-                root.setDefaultButton((JButton) b);
-                root.putClientProperty("temporaryDefaultButton", null);
+        if (b instanceof JButton && ((JButton)b).isDefaultCapable()) {
+            JRootPane root = b.getRootPane();
+            if (root != null) {
+               BasicButtonUI ui = (BasicButtonUI)BasicLookAndFeel.getUIOfType(
+                         b.getUI(), BasicButtonUI.class);
+               if (ui != null && DefaultLookup.getBoolean(b, ui,
+                                   ui.getPropertyPrefix() +
+                                   "defaultButtonFollowsFocus", true)) {
+                   root.putClientProperty("temporaryDefaultButton", b);
+                   root.setDefaultButton((JButton)b);
+                   root.putClientProperty("temporaryDefaultButton", null);
+               }
             }
         }
         b.repaint();
@@ -192,13 +190,18 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
 
     public void focusLost(FocusEvent e) {
         AbstractButton b = (AbstractButton) e.getSource();
-        JRootPane root = SwingUtilities.getRootPane(b);
+        JRootPane root = b.getRootPane();
         if (root != null) {
-            Object initialDefault = root.getClientProperty("initialDefaultButton");
-            if (b != initialDefault && defaultButtonFollowsFocus(b)) {
-                root.setDefaultButton(initialDefault instanceof JButton
-                        ? (JButton) initialDefault : null);
-            }
+           JButton initialDefault = (JButton)root.getClientProperty("initialDefaultButton");
+           if (b != initialDefault) {
+               BasicButtonUI ui = (BasicButtonUI)BasicLookAndFeel.getUIOfType(
+                         b.getUI(), BasicButtonUI.class);
+               if (ui != null && DefaultLookup.getBoolean(b, ui,
+                                   ui.getPropertyPrefix() +
+                                   "defaultButtonFollowsFocus", true)) {
+                   root.setDefaultButton(initialDefault);
+               }
+           }
         }
 
         ButtonModel model = b.getModel();
@@ -207,18 +210,9 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
         b.repaint();
     }
 
-    /** DefaultLookup.getBoolean(b, ui, prefix + "defaultButtonFollowsFocus", true) in 8u. */
-    private static boolean defaultButtonFollowsFocus(AbstractButton b) {
-        if (!(b.getUI() instanceof BasicButtonUI)) {
-            return false;
-        }
-        Object value = UIManager.get(((BasicButtonUI) b.getUI()).getPropertyPrefix()
-                + "defaultButtonFollowsFocus");
-        return !(value instanceof Boolean) || (Boolean) value;
-    }
-
     public void mouseMoved(MouseEvent e) {
     }
+
 
     public void mouseDragged(MouseEvent e) {
     }
@@ -227,10 +221,10 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
     }
 
     public void mousePressed(MouseEvent e) {
-       if (SwingUtilities.isLeftMouseButton(e)) {
+       if (SwingUtilities.isLeftMouseButton(e) ) {
           AbstractButton b = (AbstractButton) e.getSource();
 
-          if (b.contains(e.getX(), e.getY())) {
+          if(b.contains(e.getX(), e.getY())) {
               long multiClickThreshhold = b.getMultiClickThreshhold();
               long lastTime = lastPressedTimestamp;
               long currentTime = lastPressedTimestamp = e.getWhen();
@@ -245,11 +239,11 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
                 return;
              }
              if (!model.isArmed()) {
-                // button not armed, it should be
+                // button not armed, should be
                 model.setArmed(true);
              }
              model.setPressed(true);
-             if (!b.hasFocus() && b.isFocusable()) {
+             if(!b.hasFocus() && b.isRequestFocusEnabled()) {
                 b.requestFocus();
              }
           }
@@ -276,15 +270,14 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
         if (b.isRolloverEnabled() && !SwingUtilities.isLeftMouseButton(e)) {
             model.setRollover(true);
         }
-        if (model.isPressed()) {
-            model.setArmed(true);
-        }
+        if (model.isPressed())
+                model.setArmed(true);
     }
 
     public void mouseExited(MouseEvent e) {
         AbstractButton b = (AbstractButton) e.getSource();
         ButtonModel model = b.getModel();
-        if (b.isRolloverEnabled()) {
+        if(b.isRolloverEnabled()) {
             model.setRollover(false);
         }
         model.setArmed(false);
@@ -296,7 +289,7 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
      * pressed: Moves the button to a pressed state
      * released: Disarms the button.
      */
-    private static class Actions extends AbstractAction {
+    private static class Actions extends UIAction {
         private static final String PRESS = "pressed";
         private static final String RELEASE = "released";
 
@@ -305,19 +298,29 @@ public class BasicButtonListener implements MouseListener, MouseMotionListener,
         }
 
         public void actionPerformed(ActionEvent e) {
-            AbstractButton b = (AbstractButton) e.getSource();
-            String key = (String) getValue(Action.NAME);
+            AbstractButton b = (AbstractButton)e.getSource();
+            String key = getName();
             if (key == PRESS) {
                 ButtonModel model = b.getModel();
                 model.setArmed(true);
                 model.setPressed(true);
-                if (!b.hasFocus()) {
+                if(!b.hasFocus()) {
                     b.requestFocus();
                 }
-            } else if (key == RELEASE) {
+            }
+            else if (key == RELEASE) {
                 ButtonModel model = b.getModel();
                 model.setPressed(false);
                 model.setArmed(false);
+            }
+        }
+
+        public boolean isEnabled(Object sender) {
+            if(sender != null && (sender instanceof AbstractButton) &&
+                      !((AbstractButton)sender).getModel().isEnabled()) {
+                return false;
+            } else {
+                return true;
             }
         }
     }

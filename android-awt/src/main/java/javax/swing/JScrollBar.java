@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,17 +22,26 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package javax.swing;
 
-import java.awt.Adjustable;
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.event.AdjustmentEvent;
-import java.awt.event.AdjustmentListener;
 import java.io.Serializable;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
-import javax.swing.plaf.ScrollBarUI;
+import java.awt.Component;
+import java.awt.Adjustable;
+import java.awt.Dimension;
+import java.awt.event.AdjustmentListener;
+import java.awt.event.AdjustmentEvent;
+import java.awt.Graphics;
+
+import javax.swing.event.*;
+import javax.swing.plaf.*;
+import javax.accessibility.*;
+
+import java.io.ObjectOutputStream;
+import java.io.ObjectInputStream;
+import java.io.IOException;
+
+
 
 /**
  * An implementation of a scrollbar. The user positions the knob in the
@@ -44,24 +53,36 @@ import javax.swing.plaf.ScrollBarUI;
  * those bounds then translates to the corresponding percentage of
  * the displayable contents.
  * <p>
- * Every change of the {@link BoundedRangeModel} is forwarded to the
- * adjustment listeners as an {@code ADJUSTMENT_VALUE_CHANGED} event of
- * type {@code TRACK}, last registered first, as in the JDK.
+ * Typically, as the position of the knob in the scrollbar changes
+ * a corresponding change is made to the position of the JViewport on
+ * the underlying view, changing the contents of the JViewport.
  * <p>
- * Android: no {@code ScrollBarUI} is installed by the constructor; the
- * panel host draws a native scroll indicator for a bar without one, and a
- * bar that receives a delegate (a plugin's own, or {@link #updateUI})
- * becomes a real child of its scroll pane.
+ * <strong>Warning:</strong> Swing is not thread safe. For more
+ * information see <a
+ * href="package-summary.html#threading">Swing's Threading
+ * Policy</a>.
+ * <p>
+ * <strong>Warning:</strong>
+ * Serialized objects of this class will not be compatible with
+ * future Swing releases. The current serialization support is
+ * appropriate for short term storage or RMI between applications running
+ * the same version of Swing.  As of 1.4, support for long term storage
+ * of all JavaBeans&trade;
+ * has been added to the <code>java.beans</code> package.
+ * Please see {@link java.beans.XMLEncoder}.
+ *
+ * @see JScrollPane
+ * @beaninfo
+ *      attribute: isContainer false
+ *    description: A component that helps determine the visible content range of an area.
  *
  * @author David Kloba
  */
-// Adjustable, as on the JDK, rather than SwingConstants: both declare HORIZONTAL/VERTICAL
-// with the same values, and AdjustmentEvent takes an Adjustable source.
-public class JScrollBar extends JComponent implements Adjustable, javax.accessibility.Accessible {
-    private static final long serialVersionUID = 1L;
-
+public class JScrollBar extends JComponent implements Adjustable, Accessible
+{
     /**
      * @see #getUIClassID
+     * @see #readObject
      */
     private static final String uiClassID = "ScrollBarUI";
 
@@ -71,6 +92,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      */
     private ChangeListener fwdAdjustmentEvents = new ModelListener();
 
+
     /**
      * The model that represents the scrollbar's minimum, maximum, extent
      * (aka "visibleAmount") and current value.
@@ -78,20 +100,24 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      */
     protected BoundedRangeModel model;
 
+
     /**
      * @see #setOrientation
      */
     protected int orientation;
+
 
     /**
      * @see #setUnitIncrement
      */
     protected int unitIncrement;
 
+
     /**
      * @see #setBlockIncrement
      */
     protected int blockIncrement;
+
 
     private void checkOrientation(int orientation) {
         switch (orientation) {
@@ -102,6 +128,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
             throw new IllegalArgumentException("orientation must be one of: VERTICAL, HORIZONTAL");
         }
     }
+
 
     /**
      * Creates a scrollbar with the specified orientation,
@@ -122,14 +149,18 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * @see #setMinimum
      * @see #setMaximum
      */
-    public JScrollBar(int orientation, int value, int extent, int min, int max) {
+    public JScrollBar(int orientation, int value, int extent, int min, int max)
+    {
         checkOrientation(orientation);
         this.unitIncrement = 1;
         this.blockIncrement = (extent == 0) ? 1 : extent;
         this.orientation = orientation;
         this.model = new DefaultBoundedRangeModel(value, extent, min, max);
         this.model.addChangeListener(fwdAdjustmentEvents);
+        setRequestFocusEnabled(false);
+        updateUI();
     }
+
 
     /**
      * Creates a scrollbar with the specified orientation
@@ -145,6 +176,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         this(orientation, 0, 10, 0, 100);
     }
 
+
     /**
      * Creates a vertical scrollbar with the following initial values:
      * <pre>
@@ -158,27 +190,43 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         this(VERTICAL);
     }
 
+
     /**
      * Sets the {@literal L&F} object that renders this component.
      *
      * @param ui  the <code>ScrollBarUI</code> {@literal L&F} object
      * @see UIDefaults#getUI
      * @since 1.4
+     * @beaninfo
+     *        bound: true
+     *       hidden: true
+     *    attribute: visualUpdate true
+     *  description: The UI object that implements the Component's LookAndFeel
      */
     public void setUI(ScrollBarUI ui) {
         super.setUI(ui);
     }
 
+
     /**
      * Returns the delegate that implements the look and feel for
      * this component.
      *
-     * @return the scroll bar's current UI, or null when none is installed
      * @see JComponent#setUI
      */
     public ScrollBarUI getUI() {
-        return (ScrollBarUI) ui;
+        return (ScrollBarUI)ui;
     }
+
+
+    /**
+     * Overrides <code>JComponent.updateUI</code>.
+     * @see JComponent#updateUI
+     */
+    public void updateUI() {
+        setUI((ScrollBarUI)UIManager.getUI(this));
+    }
+
 
     /**
      * Returns the name of the LookAndFeel class for this component.
@@ -191,6 +239,8 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return uiClassID;
     }
 
+
+
     /**
      * Returns the component's orientation (horizontal or vertical).
      *
@@ -202,14 +252,23 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return orientation;
     }
 
+
     /**
      * Set the scrollbar's orientation to either VERTICAL or
      * HORIZONTAL.
      *
      * @exception IllegalArgumentException if orientation is not one of VERTICAL, HORIZONTAL
      * @see #getOrientation
+     * @beaninfo
+     *    preferred: true
+     *        bound: true
+     *    attribute: visualUpdate true
+     *  description: The scrollbar's orientation.
+     *         enum: VERTICAL JScrollBar.VERTICAL
+     *               HORIZONTAL JScrollBar.HORIZONTAL
      */
-    public void setOrientation(int orientation) {
+    public void setOrientation(int orientation)
+    {
         checkOrientation(orientation);
         int oldValue = this.orientation;
         this.orientation = orientation;
@@ -217,22 +276,21 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
 
         if ((oldValue != orientation) && (accessibleContext != null)) {
             accessibleContext.firePropertyChange(
-                    javax.accessibility.AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                    AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
                     ((oldValue == VERTICAL)
-                     ? javax.accessibility.AccessibleState.VERTICAL : javax.accessibility.AccessibleState.HORIZONTAL),
+                     ? AccessibleState.VERTICAL : AccessibleState.HORIZONTAL),
                     ((orientation == VERTICAL)
-                     ? javax.accessibility.AccessibleState.VERTICAL : javax.accessibility.AccessibleState.HORIZONTAL));
+                     ? AccessibleState.VERTICAL : AccessibleState.HORIZONTAL));
         }
         if (orientation != oldValue) {
             revalidate();
         }
     }
 
+
     /**
      * Returns data model that handles the scrollbar's four
      * fundamental properties: minimum, maximum, value, extent.
-     *
-     * @return the data model
      *
      * @see #setModel
      */
@@ -240,12 +298,16 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return model;
     }
 
+
     /**
      * Sets the model that handles the scrollbar's four
      * fundamental properties: minimum, maximum, value, extent.
      *
-     * @param newModel a new model
      * @see #getModel
+     * @beaninfo
+     *       bound: true
+     *       expert: true
+     * description: The scrollbar's BoundedRangeModel.
      */
     public void setModel(BoundedRangeModel newModel) {
         Integer oldValue = null;
@@ -263,10 +325,11 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
 
         if (accessibleContext != null) {
             accessibleContext.firePropertyChange(
-                    javax.accessibility.AccessibleContext.ACCESSIBLE_VALUE_PROPERTY,
-                    oldValue, model == null ? null : Integer.valueOf(model.getValue()));
+                    AccessibleContext.ACCESSIBLE_VALUE_PROPERTY,
+                    oldValue, new Integer(model.getValue()));
         }
     }
+
 
     /**
      * Returns the amount to change the scrollbar's value by,
@@ -281,6 +344,9 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * that override this method and delegate to the viewports
      * Scrollable view, if it has one.  The Scrollable interface
      * provides a more specialized version of this method.
+     * <p>
+     * Some look and feels implement custom scrolling behavior
+     * and ignore this property.
      *
      * @param direction is -1 or 1 for up/down respectively
      * @return the value of the unitIncrement property
@@ -292,19 +358,28 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return unitIncrement;
     }
 
+
     /**
      * Sets the unitIncrement property.
      * <p>
      * Note, that if the argument is equal to the value of Integer.MIN_VALUE,
      * the most look and feels will not provide the scrolling to the right/down.
+     * <p>
+     * Some look and feels implement custom scrolling behavior
+     * and ignore this property.
      *
      * @see #getUnitIncrement
+     * @beaninfo
+     *   preferred: true
+     *       bound: true
+     * description: The scrollbar's unit increment.
      */
     public void setUnitIncrement(int unitIncrement) {
         int oldValue = this.unitIncrement;
         this.unitIncrement = unitIncrement;
         firePropertyChange("unitIncrement", oldValue, unitIncrement);
     }
+
 
     /**
      * Returns the amount to change the scrollbar's value by,
@@ -319,6 +394,9 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * that override this method and delegate to the viewports
      * Scrollable view, if it has one.  The Scrollable interface
      * provides a more specialized version of this method.
+     * <p>
+     * Some look and feels implement custom scrolling behavior
+     * and ignore this property.
      *
      * @param direction is -1 or 1 for up/down respectively
      * @return the value of the blockIncrement property
@@ -330,19 +408,28 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return blockIncrement;
     }
 
+
     /**
      * Sets the blockIncrement property.
      * <p>
      * Note, that if the argument is equal to the value of Integer.MIN_VALUE,
      * the most look and feels will not provide the scrolling to the right/down.
+     * <p>
+     * Some look and feels implement custom scrolling behavior
+     * and ignore this property.
      *
      * @see #getBlockIncrement()
+     * @beaninfo
+     *   preferred: true
+     *       bound: true
+     * description: The scrollbar's block increment.
      */
     public void setBlockIncrement(int blockIncrement) {
         int oldValue = this.blockIncrement;
         this.blockIncrement = blockIncrement;
         firePropertyChange("blockIncrement", oldValue, blockIncrement);
     }
+
 
     /**
      * For backwards compatibility with java.awt.Scrollbar.
@@ -353,6 +440,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return unitIncrement;
     }
 
+
     /**
      * For backwards compatibility with java.awt.Scrollbar.
      * @see Adjustable#getBlockIncrement
@@ -361,6 +449,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
     public int getBlockIncrement() {
         return blockIncrement;
     }
+
 
     /**
      * Returns the scrollbar's value.
@@ -371,12 +460,16 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return getModel().getValue();
     }
 
+
     /**
      * Sets the scrollbar's value.  This method just forwards the value
      * to the model.
      *
      * @see #getValue
      * @see BoundedRangeModel#setValue
+     * @beaninfo
+     *   preferred: true
+     * description: The scrollbar's current value.
      */
     public void setValue(int value) {
         BoundedRangeModel m = getModel();
@@ -385,11 +478,12 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
 
         if (accessibleContext != null) {
             accessibleContext.firePropertyChange(
-                    javax.accessibility.AccessibleContext.ACCESSIBLE_VALUE_PROPERTY,
+                    AccessibleContext.ACCESSIBLE_VALUE_PROPERTY,
                     Integer.valueOf(oldValue),
                     Integer.valueOf(m.getValue()));
         }
     }
+
 
     /**
      * Returns the scrollbar's extent, aka its "visibleAmount".  In many
@@ -403,15 +497,20 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return getModel().getExtent();
     }
 
+
     /**
      * Set the model's extent property.
      *
      * @see #getVisibleAmount
      * @see BoundedRangeModel#setExtent
+     * @beaninfo
+     *   preferred: true
+     * description: The amount of the view that is currently visible.
      */
     public void setVisibleAmount(int extent) {
         getModel().setExtent(extent);
     }
+
 
     /**
      * Returns the minimum value supported by the scrollbar
@@ -424,15 +523,20 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return getModel().getMinimum();
     }
 
+
     /**
      * Sets the model's minimum property.
      *
      * @see #getMinimum
      * @see BoundedRangeModel#setMinimum
+     * @beaninfo
+     *   preferred: true
+     * description: The scrollbar's minimum value.
      */
     public void setMinimum(int minimum) {
         getModel().setMinimum(minimum);
     }
+
 
     /**
      * The maximum value of the scrollbar is maximum - extent.
@@ -444,16 +548,21 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return getModel().getMaximum();
     }
 
+
     /**
      * Sets the model's maximum property.  Note that the scrollbar's value
      * can only be set to maximum - extent.
      *
      * @see #getMaximum
      * @see BoundedRangeModel#setMaximum
+     * @beaninfo
+     *   preferred: true
+     * description: The scrollbar's maximum value.
      */
     public void setMaximum(int maximum) {
         getModel().setMaximum(maximum);
     }
+
 
     /**
      * True if the scrollbar knob is being dragged.
@@ -465,6 +574,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         return getModel().getValueIsAdjusting();
     }
 
+
     /**
      * Sets the model's valueIsAdjusting property.  Scrollbar look and
      * feel implementations should set this property to true when
@@ -474,6 +584,9 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      *
      * @see #getValueIsAdjusting
      * @see BoundedRangeModel#setValueIsAdjusting
+     * @beaninfo
+     *      expert: true
+     * description: True if the scrollbar thumb is being dragged.
      */
     public void setValueIsAdjusting(boolean b) {
         BoundedRangeModel m = getModel();
@@ -482,11 +595,12 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
 
         if ((oldValue != b) && (accessibleContext != null)) {
             accessibleContext.firePropertyChange(
-                    javax.accessibility.AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
-                    ((oldValue) ? javax.accessibility.AccessibleState.BUSY : null),
-                    ((b) ? javax.accessibility.AccessibleState.BUSY : null));
+                    AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                    ((oldValue) ? AccessibleState.BUSY : null),
+                    ((b) ? AccessibleState.BUSY : null));
         }
     }
+
 
     /**
      * Sets the four BoundedRangeModel properties after forcing
@@ -495,24 +609,27 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * minimum &le; value &le; value+extent &le; maximum
      * </pre>
      *
+     *
      * @see BoundedRangeModel#setRangeProperties
      * @see #setValue
      * @see #setVisibleAmount
      * @see #setMinimum
      * @see #setMaximum
      */
-    public void setValues(int newValue, int newExtent, int newMin, int newMax) {
+    public void setValues(int newValue, int newExtent, int newMin, int newMax)
+    {
         BoundedRangeModel m = getModel();
         int oldValue = m.getValue();
         m.setRangeProperties(newValue, newExtent, newMin, newMax, m.getValueIsAdjusting());
 
         if (accessibleContext != null) {
             accessibleContext.firePropertyChange(
-                    javax.accessibility.AccessibleContext.ACCESSIBLE_VALUE_PROPERTY,
+                    AccessibleContext.ACCESSIBLE_VALUE_PROPERTY,
                     Integer.valueOf(oldValue),
                     Integer.valueOf(m.getValue()));
         }
     }
+
 
     /**
      * Adds an AdjustmentListener.  Adjustment listeners are notified
@@ -531,9 +648,10 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * @see #removeAdjustmentListener
      * @see BoundedRangeModel#addChangeListener
      */
-    public void addAdjustmentListener(AdjustmentListener l) {
+    public void addAdjustmentListener(AdjustmentListener l)   {
         listenerList.add(AdjustmentListener.class, l);
     }
+
 
     /**
      * Removes an AdjustmentEvent listener.
@@ -541,9 +659,10 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * @param l the AdjustmentLister to remove
      * @see #addAdjustmentListener
      */
-    public void removeAdjustmentListener(AdjustmentListener l) {
+    public void removeAdjustmentListener(AdjustmentListener l)  {
         listenerList.remove(AdjustmentListener.class, l);
     }
+
 
     /**
      * Returns an array of all the <code>AdjustmentListener</code>s added
@@ -556,6 +675,7 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
     public AdjustmentListener[] getAdjustmentListeners() {
         return listenerList.getListeners(AdjustmentListener.class);
     }
+
 
     /**
      * Notify listeners that the scrollbar's model has changed.
@@ -578,14 +698,15 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         Object[] listeners = listenerList.getListenerList();
         AdjustmentEvent e = null;
         for (int i = listeners.length - 2; i >= 0; i -= 2) {
-            if (listeners[i] == AdjustmentListener.class) {
+            if (listeners[i]==AdjustmentListener.class) {
                 if (e == null) {
                     e = new AdjustmentEvent(this, id, type, value, isAdjusting);
                 }
-                ((AdjustmentListener) listeners[i + 1]).adjustmentValueChanged(e);
+                ((AdjustmentListener)listeners[i+1]).adjustmentValueChanged(e);
             }
         }
     }
+
 
     /**
      * This class listens to ChangeEvents on the model and forwards
@@ -595,14 +716,12 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
      * value are considered equivalent.
      */
     private class ModelListener implements ChangeListener, Serializable {
-        private static final long serialVersionUID = 1L;
-
-        public void stateChanged(ChangeEvent e) {
+        public void stateChanged(ChangeEvent e)   {
             Object obj = e.getSource();
             if (obj instanceof BoundedRangeModel) {
                 int id = AdjustmentEvent.ADJUSTMENT_VALUE_CHANGED;
                 int type = AdjustmentEvent.TRACK;
-                BoundedRangeModel model = (BoundedRangeModel) obj;
+                BoundedRangeModel model = (BoundedRangeModel)obj;
                 int value = model.getValue();
                 boolean isAdjusting = model.getValueIsAdjusting();
                 fireAdjustmentValueChanged(id, type, value, isAdjusting);
@@ -639,25 +758,13 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
     }
 
     /**
-     * The preferred size the installed delegate reports; the plain
-     * component's size when none is installed.
-     */
-    public Dimension getPreferredSize() {
-        if (!isPreferredSizeSet() && ui != null) {
-            Dimension size = ui.getPreferredSize(this);
-            if (size != null) return size;
-        }
-        return super.getPreferredSize();
-    }
-
-    /**
      * Enables the component so that the knob position can be changed.
      * When the disabled, the knob position cannot be changed.
      *
      * @param x a boolean value, where true enables the component and
      *          false disables it
      */
-    public void setEnabled(boolean x) {
+    public void setEnabled(boolean x)  {
         super.setEnabled(x);
         Component[] children = getComponents();
         for (Component child : children) {
@@ -666,7 +773,27 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
     }
 
     /**
-     * Returns a string representation of this JScrollBar.
+     * See readObject() and writeObject() in JComponent for more
+     * information about serialization in Swing.
+     */
+    private void writeObject(ObjectOutputStream s) throws IOException {
+        s.defaultWriteObject();
+        if (getUIClassID().equals(uiClassID)) {
+            byte count = JComponent.getWriteObjCounter(this);
+            JComponent.setWriteObjCounter(this, --count);
+            if (count == 0 && ui != null) {
+                ui.installUI(this);
+            }
+        }
+    }
+
+
+    /**
+     * Returns a string representation of this JScrollBar. This method
+     * is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
      *
      * @return  a string representation of this JScrollBar.
      */
@@ -680,17 +807,20 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
         ",unitIncrement=" + unitIncrement;
     }
 
-    // Accessibility -----------------------------------------------------------
+/////////////////
+// Accessibility support
+////////////////
 
     /**
      * Gets the AccessibleContext associated with this JScrollBar.
      * For JScrollBar, the AccessibleContext takes the form of an
      * AccessibleJScrollBar.
+     * A new AccessibleJScrollBar instance is created if necessary.
      *
      * @return an AccessibleJScrollBar that serves as the
      *         AccessibleContext of this JScrollBar
      */
-    public javax.accessibility.AccessibleContext getAccessibleContext() {
+    public AccessibleContext getAccessibleContext() {
         if (accessibleContext == null) {
             accessibleContext = new AccessibleJScrollBar();
         }
@@ -699,35 +829,80 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
 
     /**
      * This class implements accessibility support for the
-     * <code>JScrollBar</code> class: role SCROLL_BAR, valued by the model.
+     * <code>JScrollBar</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to scroll bar user-interface
+     * elements.
+     * <p>
+     * <strong>Warning:</strong>
+     * Serialized objects of this class will not be compatible with
+     * future Swing releases. The current serialization support is
+     * appropriate for short term storage or RMI between applications running
+     * the same version of Swing.  As of 1.4, support for long term storage
+     * of all JavaBeans&trade;
+     * has been added to the <code>java.beans</code> package.
+     * Please see {@link java.beans.XMLEncoder}.
      */
-    protected class AccessibleJScrollBar extends AccessibleJComponent implements javax.accessibility.AccessibleValue {
-        public javax.accessibility.AccessibleRole getAccessibleRole() {
-            return javax.accessibility.AccessibleRole.SCROLL_BAR;
-        }
+    protected class AccessibleJScrollBar extends AccessibleJComponent
+        implements AccessibleValue {
 
-        public javax.accessibility.AccessibleStateSet getAccessibleStateSet() {
-            javax.accessibility.AccessibleStateSet states = super.getAccessibleStateSet();
+        /**
+         * Get the state set of this object.
+         *
+         * @return an instance of AccessibleState containing the current state
+         * of the object
+         * @see AccessibleState
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
             if (getValueIsAdjusting()) {
-                states.add(javax.accessibility.AccessibleState.BUSY);
+                states.add(AccessibleState.BUSY);
             }
             if (getOrientation() == VERTICAL) {
-                states.add(javax.accessibility.AccessibleState.VERTICAL);
+                states.add(AccessibleState.VERTICAL);
             } else {
-                states.add(javax.accessibility.AccessibleState.HORIZONTAL);
+                states.add(AccessibleState.HORIZONTAL);
             }
             return states;
         }
 
-        public javax.accessibility.AccessibleValue getAccessibleValue() {
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of the
+         * object
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.SCROLL_BAR;
+        }
+
+        /**
+         * Get the AccessibleValue associated with this object.  In the
+         * implementation of the Java Accessibility API for this class,
+         * return this object, which is responsible for implementing the
+         * AccessibleValue interface on behalf of itself.
+         *
+         * @return this object
+         */
+        public AccessibleValue getAccessibleValue() {
             return this;
         }
 
+        /**
+         * Get the accessible value of this object.
+         *
+         * @return The current value of this object.
+         */
         public Number getCurrentAccessibleValue() {
             return Integer.valueOf(getValue());
         }
 
+        /**
+         * Set the value of this object as a Number.
+         *
+         * @return True if the value was set.
+         */
         public boolean setCurrentAccessibleValue(Number n) {
+            // TIGER - 4422535
             if (n == null) {
                 return false;
             }
@@ -735,12 +910,24 @@ public class JScrollBar extends JComponent implements Adjustable, javax.accessib
             return true;
         }
 
+        /**
+         * Get the minimum accessible value of this object.
+         *
+         * @return The minimum value of this object.
+         */
         public Number getMinimumAccessibleValue() {
             return Integer.valueOf(getMinimum());
         }
 
+        /**
+         * Get the maximum accessible value of this object.
+         *
+         * @return The maximum value of this object.
+         */
         public Number getMaximumAccessibleValue() {
-            return Integer.valueOf(model.getMaximum() - model.getExtent());
+            // TIGER - 4422362
+            return new Integer(model.getMaximum() - model.getExtent());
         }
-    }
+
+    } // AccessibleJScrollBar
 }

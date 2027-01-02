@@ -127,13 +127,16 @@ public abstract class Toolkit {
     }
 
     /**
-     * The highlight's own style, else no attributes: the Android IME draws its composing span
-     * itself, so there is no platform highlight style to map to.
+     * The highlight's own style, else what Android marks a composing span with: an underline,
+     * thicker for the part the input method has selected.
      */
     public java.util.Map<java.awt.font.TextAttribute, ?> mapInputMethodHighlight(
             java.awt.im.InputMethodHighlight highlight) throws HeadlessException {
         java.util.Map<java.awt.font.TextAttribute, ?> style = highlight.getStyle();
-        return style != null ? style : java.util.Collections.<java.awt.font.TextAttribute, Object>emptyMap();
+        if (style != null) return style;
+        return java.util.Collections.singletonMap(java.awt.font.TextAttribute.INPUT_METHOD_UNDERLINE,
+            highlight.isSelected() ? java.awt.font.TextAttribute.UNDERLINE_LOW_TWO_PIXEL
+                : java.awt.font.TextAttribute.UNDERLINE_LOW_ONE_PIXEL);
     }
 
     public Clipboard getSystemClipboard() {
@@ -146,7 +149,8 @@ public abstract class Toolkit {
     }
 
     public final EventQueue getSystemEventQueue() {
-        return getSystemEventQueueImpl();
+        EventQueue queue = getSystemEventQueueImpl();
+        return queue == null ? null : queue.top();
     }
 
     protected EventQueue getSystemEventQueueImpl() {

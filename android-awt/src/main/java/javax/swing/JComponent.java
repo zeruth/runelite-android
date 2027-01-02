@@ -1,34 +1,49 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package javax.swing;
+
+import javax.accessibility.AccessibleComponent;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.Accessible;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleKeyBinding;
+import javax.accessibility.AccessibleStateSet;
+import javax.accessibility.AccessibleExtendedComponent;
+import javax.swing.border.TitledBorder;
+import javax.swing.border.CompoundBorder;
+import java.awt.event.FocusEvent;
+import java.awt.event.ContainerListener;
+import java.awt.event.FocusListener;
+import java.awt.event.KeyEvent;
+import java.awt.event.ContainerEvent;
+import java.awt.Point;
+import java.awt.Component;
+import java.awt.Rectangle;
+import java.awt.Window;
+import java.applet.Applet;
 
 import java.awt.Container;
 import java.awt.Dimension;
@@ -37,7 +52,11 @@ import java.beans.PropertyChangeListener;
 import javax.swing.border.Border;
 import javax.swing.event.AncestorListener;
 
-public class JComponent extends Container {
+public abstract class JComponent extends Container implements TransferHandler.HasGetTransferHandler {
+    /** Set when DebugGraphics loads, so painting only asks for debug options once one is in use. */
+    static boolean DEBUG_GRAPHICS_LOADED;
+    /** The JDK's packed flags; the shadow keeps only the serialization counter in them. */
+    private int flags;
     private static final long serialVersionUID = 8202245103466131933L;
 
     public static final int WHEN_FOCUSED = 0;
@@ -66,81 +85,345 @@ public class JComponent extends Container {
     }
 
     /**
-     * Accessibility support shared by every Swing component: the name falls back to a
-     * titled border, the description to the tool tip, and the children are the container's
-     * accessible components.
+     * Inner class of JComponent used to provide default support for
+     * accessibility.  This class is not meant to be used directly by
+     * application developers, but is instead meant only to be
+     * subclassed by component developers.
+     * <p>
+     * <strong>Warning:</strong>
+     * Serialized objects of this class will not be compatible with
+     * future Swing releases. The current serialization support is
+     * appropriate for short term storage or RMI between applications running
+     * the same version of Swing.  As of 1.4, support for long term storage
+     * of all JavaBeans&trade;
+     * has been added to the <code>java.beans</code> package.
+     * Please see {@link java.beans.XMLEncoder}.
      */
     public abstract class AccessibleJComponent extends AccessibleAWTContainer
-            implements javax.accessibility.AccessibleExtendedComponent {
-        private static final long serialVersionUID = 1L;
-
+       implements AccessibleExtendedComponent
+    {
+        /**
+         * Though the class is abstract, this should be called by
+         * all sub-classes.
+         */
         protected AccessibleJComponent() {
             super();
         }
 
-        /** @deprecated This field is unused. */
-        @Deprecated
-        protected java.awt.event.FocusListener accessibleFocusHandler = null;
+        /**
+         * Number of PropertyChangeListener objects registered. It's used
+         * to add/remove ContainerListener and FocusListener to track
+         * target JComponent's state
+         */
+        private volatile transient int propertyListenersCount = 0;
 
+        /**
+         * This field duplicates the function of the accessibleAWTFocusHandler field
+         * in java.awt.Component.AccessibleAWTComponent, so it has been deprecated.
+         */
+        @Deprecated
+        protected FocusListener accessibleFocusHandler = null;
+
+        /**
+         * Fire PropertyChange listener, if one is registered,
+         * when children added/removed.
+         */
+        protected class AccessibleContainerHandler
+            implements ContainerListener {
+            public void componentAdded(ContainerEvent e) {
+                Component c = e.getChild();
+                if (c != null && c instanceof Accessible) {
+                    AccessibleJComponent.this.firePropertyChange(
+                        AccessibleContext.ACCESSIBLE_CHILD_PROPERTY,
+                        null, c.getAccessibleContext());
+                }
+            }
+            public void componentRemoved(ContainerEvent e) {
+                Component c = e.getChild();
+                if (c != null && c instanceof Accessible) {
+                    AccessibleJComponent.this.firePropertyChange(
+                        AccessibleContext.ACCESSIBLE_CHILD_PROPERTY,
+                        c.getAccessibleContext(), null);
+                }
+            }
+        }
+
+        /**
+         * Fire PropertyChange listener, if one is registered,
+         * when focus events happen
+         * @since 1.3
+         */
+        protected class AccessibleFocusHandler implements FocusListener {
+           public void focusGained(FocusEvent event) {
+               if (accessibleContext != null) {
+                    accessibleContext.firePropertyChange(
+                        AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                        null, AccessibleState.FOCUSED);
+                }
+            }
+            public void focusLost(FocusEvent event) {
+                if (accessibleContext != null) {
+                    accessibleContext.firePropertyChange(
+                        AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                        AccessibleState.FOCUSED, null);
+                }
+            }
+        } // inner class AccessibleFocusHandler
+
+
+        /**
+         * Adds a PropertyChangeListener to the listener list.
+         *
+         * @param listener  the PropertyChangeListener to be added
+         */
+        public void addPropertyChangeListener(PropertyChangeListener listener) {
+            super.addPropertyChangeListener(listener);
+        }
+
+        /**
+         * Removes a PropertyChangeListener from the listener list.
+         * This removes a PropertyChangeListener that was registered
+         * for all properties.
+         *
+         * @param listener  the PropertyChangeListener to be removed
+         */
+        public void removePropertyChangeListener(PropertyChangeListener listener) {
+            super.removePropertyChangeListener(listener);
+        }
+
+
+
+        /**
+         * Recursively search through the border hierarchy (if it exists)
+         * for a TitledBorder with a non-null title.  This does a depth
+         * first search on first the inside borders then the outside borders.
+         * The assumption is that titles make really pretty inside borders
+         * but not very pretty outside borders in compound border situations.
+         * It's rather arbitrary, but hopefully decent UI programmers will
+         * not create multiple titled borders for the same component.
+         */
+        protected String getBorderTitle(Border b) {
+            String s;
+            if (b instanceof TitledBorder) {
+                return ((TitledBorder) b).getTitle();
+            } else if (b instanceof CompoundBorder) {
+                s = getBorderTitle(((CompoundBorder) b).getInsideBorder());
+                if (s == null) {
+                    s = getBorderTitle(((CompoundBorder) b).getOutsideBorder());
+                }
+                return s;
+            } else {
+                return null;
+            }
+        }
+
+        // AccessibleContext methods
+        //
+        /**
+         * Gets the accessible name of this object.  This should almost never
+         * return java.awt.Component.getName(), as that generally isn't
+         * a localized name, and doesn't have meaning for the user.  If the
+         * object is fundamentally a text object (such as a menu item), the
+         * accessible name should be the text of the object (for example,
+         * "save").
+         * If the object has a tooltip, the tooltip text may also be an
+         * appropriate String to return.
+         *
+         * @return the localized name of the object -- can be null if this
+         *         object does not have a name
+         * @see AccessibleContext#setAccessibleName
+         */
         public String getAccessibleName() {
             String name = accessibleName;
+
+            // fallback to the client name property
+            //
             if (name == null) {
-                name = (String) getClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_NAME_PROPERTY);
+                name = (String)getClientProperty(AccessibleContext.ACCESSIBLE_NAME_PROPERTY);
             }
+
+            // fallback to the titled border if it exists
+            //
             if (name == null) {
                 name = getBorderTitle(getBorder());
             }
+
+            // fallback to the label labeling us if it exists
+            //
             if (name == null) {
-                // JLabel.LABELED_BY_PROPERTY: set by JLabel.setLabelFor on the labelled component.
-                Object o = getClientProperty("labeledBy");
-                if (o instanceof javax.accessibility.Accessible) {
-                    javax.accessibility.AccessibleContext ac = ((javax.accessibility.Accessible) o).getAccessibleContext();
-                    if (ac != null) name = ac.getAccessibleName();
+                Object o = getClientProperty(JLabel.LABELED_BY_PROPERTY);
+                if (o instanceof Accessible) {
+                    AccessibleContext ac = ((Accessible) o).getAccessibleContext();
+                    if (ac != null) {
+                        name = ac.getAccessibleName();
+                    }
                 }
             }
             return name;
         }
 
-        /** The title of the (possibly compound) titled border, the JDK's name fallback. */
-        protected String getBorderTitle(Border b) {
-            if (b instanceof javax.swing.border.TitledBorder) {
-                return ((javax.swing.border.TitledBorder) b).getTitle();
-            } else if (b instanceof javax.swing.border.CompoundBorder) {
-                String s = getBorderTitle(((javax.swing.border.CompoundBorder) b).getInsideBorder());
-                if (s == null) s = getBorderTitle(((javax.swing.border.CompoundBorder) b).getOutsideBorder());
-                return s;
-            }
-            return null;
-        }
-
+        /**
+         * Gets the accessible description of this object.  This should be
+         * a concise, localized description of what this object is - what
+         * is its meaning to the user.  If the object has a tooltip, the
+         * tooltip text may be an appropriate string to return, assuming
+         * it contains a concise description of the object (instead of just
+         * the name of the object - for example a "Save" icon on a toolbar that
+         * had "save" as the tooltip text shouldn't return the tooltip
+         * text as the description, but something like "Saves the current
+         * text document" instead).
+         *
+         * @return the localized description of the object -- can be null if
+         * this object does not have a description
+         * @see AccessibleContext#setAccessibleDescription
+         */
         public String getAccessibleDescription() {
             String description = accessibleDescription;
+
+            // fallback to the client description property
+            //
             if (description == null) {
-                description = (String) getClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY);
+                description = (String)getClientProperty(AccessibleContext.ACCESSIBLE_DESCRIPTION_PROPERTY);
             }
+
+            // fallback to the tool tip text if it exists
+            //
             if (description == null) {
-                description = getToolTipText();
+                try {
+                    description = getToolTipText();
+                } catch (Exception e) {
+                    // Just in case the subclass overrode the
+                    // getToolTipText method and actually
+                    // requires a MouseEvent.
+                    // [[[FIXME:  WDW - we probably should require this
+                    // method to take a MouseEvent and just pass it on
+                    // to getToolTipText.  The swing-feedback traffic
+                    // leads me to believe getToolTipText might change,
+                    // though, so I was hesitant to make this change at
+                    // this time.]]]
+                }
             }
+
+            // fallback to the label labeling us if it exists
+            //
+            if (description == null) {
+                Object o = getClientProperty(JLabel.LABELED_BY_PROPERTY);
+                if (o instanceof Accessible) {
+                    AccessibleContext ac = ((Accessible) o).getAccessibleContext();
+                    if (ac != null) {
+                        description = ac.getAccessibleDescription();
+                    }
+                }
+            }
+
             return description;
         }
 
-        public javax.accessibility.AccessibleRole getAccessibleRole() {
-            return javax.accessibility.AccessibleRole.SWING_COMPONENT;
+        /**
+         * Gets the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of the
+         * object
+         * @see AccessibleRole
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.SWING_COMPONENT;
         }
 
-        // State set (OPAQUE included) and children come from AccessibleAWTContainer.
+        /**
+         * Gets the state of this object.
+         *
+         * @return an instance of AccessibleStateSet containing the current
+         * state set of the object
+         * @see AccessibleState
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            if (JComponent.this.isOpaque()) {
+                states.add(AccessibleState.OPAQUE);
+            }
+            return states;
+        }
 
-        // AccessibleExtendedComponent
+        /**
+         * Returns the number of accessible children in the object.  If all
+         * of the children of this object implement Accessible, than this
+         * method should return the number of children of this object.
+         *
+         * @return the number of accessible children in the object.
+         */
+        public int getAccessibleChildrenCount() {
+            return super.getAccessibleChildrenCount();
+        }
 
+        /**
+         * Returns the nth Accessible child of the object.
+         *
+         * @param i zero-based index of child
+         * @return the nth Accessible child of the object
+         */
+        public Accessible getAccessibleChild(int i) {
+            return super.getAccessibleChild(i);
+        }
+
+        // ----- AccessibleExtendedComponent
+
+        /**
+         * Returns the AccessibleExtendedComponent
+         *
+         * @return the AccessibleExtendedComponent
+         */
+        AccessibleExtendedComponent getAccessibleExtendedComponent() {
+            return this;
+        }
+
+        /**
+         * Returns the tool tip text
+         *
+         * @return the tool tip text, if supported, of the object;
+         * otherwise, null
+         * @since 1.4
+         */
         public String getToolTipText() {
             return JComponent.this.getToolTipText();
         }
 
+        /**
+         * Returns the titled border text
+         *
+         * @return the titled border text, if supported, of the object;
+         * otherwise, null
+         * @since 1.4
+         */
         public String getTitledBorderText() {
-            return getBorderTitle(getBorder());
+            Border border = JComponent.this.getBorder();
+            if (border instanceof TitledBorder) {
+                return ((TitledBorder)border).getTitle();
+            } else {
+                return null;
+            }
         }
 
-        public javax.accessibility.AccessibleKeyBinding getAccessibleKeyBinding() {
+        /**
+         * Returns key bindings associated with this object
+         *
+         * @return the key bindings, if supported, of the object;
+         * otherwise, null
+         * @see AccessibleKeyBinding
+         * @since 1.4
+         */
+        public AccessibleKeyBinding getAccessibleKeyBinding() {
+            // Try to get the linked label's mnemonic if it exists
+            Object o = getClientProperty(JLabel.LABELED_BY_PROPERTY);
+            if (o instanceof Accessible){
+                AccessibleContext ac = ((Accessible) o).getAccessibleContext();
+                if (ac != null){
+                    AccessibleComponent comp = ac.getAccessibleComponent();
+                    if (! (comp instanceof AccessibleExtendedComponent))
+                        return null;
+                    return ((AccessibleExtendedComponent)comp).getAccessibleKeyBinding();
+                }
+            }
             return null;
         }
     }
@@ -150,6 +433,7 @@ public class JComponent extends Container {
     private boolean opaque;
     private float alignmentX = 0.5f;
     private float alignmentY = 0.5f;
+    private boolean alignmentXSet, alignmentYSet;
 
     // The JDK keeps it per AppContext; Android has one application context.
     private static volatile java.util.Locale defaultLocale;
@@ -216,7 +500,6 @@ public class JComponent extends Container {
     public void setToolTipText(String text) {
         String oldText = getToolTipText();
         putClientProperty(TOOL_TIP_TEXT_KEY, text);
-        firePropertyChange(TOOL_TIP_TEXT_KEY, oldText, text);
         ToolTipManager toolTipManager = ToolTipManager.sharedInstance();
         if (text != null) {
             if (oldText == null) {
@@ -310,10 +593,21 @@ public class JComponent extends Container {
     private boolean opaqueSet;
     public void setOpaque(boolean o) { opaqueSet = true; boolean old = opaque; this.opaque = o; firePropertyChange("opaque", old, o); repaint(); }
 
-    public float getAlignmentX() { return alignmentX; }
-    public void setAlignmentX(float f) { this.alignmentX = f; }
-    public float getAlignmentY() { return alignmentY; }
-    public void setAlignmentY(float f) { this.alignmentY = f; }
+    /** The alignment set on the component; without one, the layout manager's or the centre. */
+    @Override
+    public float getAlignmentX() { return alignmentXSet ? alignmentX : super.getAlignmentX(); }
+    public void setAlignmentX(float f) {
+        this.alignmentX = f > 1.0f ? 1.0f : f < 0.0f ? 0.0f : f;
+        alignmentXSet = true;
+    }
+
+    /** The alignment set on the component; without one, the layout manager's or the centre. */
+    @Override
+    public float getAlignmentY() { return alignmentYSet ? alignmentY : super.getAlignmentY(); }
+    public void setAlignmentY(float f) {
+        this.alignmentY = f > 1.0f ? 1.0f : f < 0.0f ? 0.0f : f;
+        alignmentYSet = true;
+    }
 
     private java.beans.VetoableChangeSupport vetoableChangeSupport;
 
@@ -1322,18 +1616,86 @@ public class JComponent extends Container {
         }
     }
 
-    private java.util.Map<Object, Object> clientProperties;
-    public void putClientProperty(Object key, Object value) {
-        if (clientProperties == null) clientProperties = new java.util.HashMap<>();
-        if (value == null) clientProperties.remove(key);
-        else clientProperties.put(key, value);
-        onClientPropertySet(key, value);
+    private transient java.util.Map<Object, Object> clientProperties;
+    /** What a look and feel sets under the text rendering hints' keys; the JDK reports no change of these. */
+    private transient Object aaHint, lcdRenderingHint;
+
+    /**
+     * Returns the value of the property with the specified key.  Only
+     * properties added with <code>putClientProperty</code> will return
+     * a non-<code>null</code> value.
+     *
+     * @param key the being queried
+     * @return the value of this property or <code>null</code>
+     * @see #putClientProperty
+     */
+    public final Object getClientProperty(Object key) {
+        if (key == java.awt.RenderingHints.KEY_TEXT_ANTIALIASING) {
+            return aaHint;
+        } else if (key == java.awt.RenderingHints.KEY_TEXT_LCD_CONTRAST) {
+            return lcdRenderingHint;
+        }
+        java.util.Map<Object, Object> properties = clientProperties;
+        if (properties == null) {
+            return null;
+        }
+        synchronized (properties) {
+            return properties.get(key);
+        }
     }
-    public Object getClientProperty(Object key) {
-        return clientProperties != null ? clientProperties.get(key) : null;
+
+    /**
+     * Adds an arbitrary key/value "client property" to this component; a
+     * <code>null</code> value removes the property. Changes to client
+     * properties are reported with <code>PropertyChange</code> events, whose
+     * property name is <code>key.toString()</code>: this is how a delegate
+     * (FlatLaf's style classes, for one) hears about them.
+     *
+     * @param key the new client property key
+     * @param value the new client property value; if <code>null</code>
+     *          this method will remove the property
+     * @see #getClientProperty
+     * @see #addPropertyChangeListener
+     */
+    public final void putClientProperty(Object key, Object value) {
+        if (key == java.awt.RenderingHints.KEY_TEXT_ANTIALIASING) {
+            aaHint = value;
+            return;
+        } else if (key == java.awt.RenderingHints.KEY_TEXT_LCD_CONTRAST) {
+            lcdRenderingHint = value;
+            return;
+        }
+        java.util.Map<Object, Object> properties;
+        synchronized (this) {
+            if (clientProperties == null) {
+                if (value == null) {
+                    return;
+                }
+                clientProperties = new java.util.HashMap<>();
+            }
+            properties = clientProperties;
+        }
+        Object oldValue;
+        synchronized (properties) {
+            oldValue = properties.get(key);
+            if (value != null) {
+                properties.put(key, value);
+            } else if (oldValue != null) {
+                properties.remove(key);
+            } else {
+                // old == new == null
+                return;
+            }
+        }
+        clientPropertyChanged(key, oldValue, value);
+        firePropertyChange(key.toString(), oldValue, value);
     }
-    /** Subclass hook. Called whenever a client property is set, after the value is stored. */
-    protected void onClientPropertySet(Object key, Object value) {}
+
+    // Invoked from putClientProperty.  This is provided for subclasses
+    // in Swing.
+    void clientPropertyChanged(Object key, Object oldValue,
+                               Object newValue) {
+    }
 
     /**
      * Swing forwards to the nearest JComponent ancestor in its coordinates; JViewport
@@ -1465,7 +1827,7 @@ public class JComponent extends Container {
         try {
             // ComponentUI.update fills an opaque component; a component nothing paints through
             // gets the same fill here, as the sidebar always had it.
-            if (opaque && paintUI() == null) {
+            if (opaque && ui == null) {
                 java.awt.Color saved = co.getColor();
                 co.setColor(getBackground());
                 co.fillRect(0, 0, getWidth(), getHeight());
@@ -1498,7 +1860,7 @@ public class JComponent extends Container {
     }
 
     protected void paintComponent(java.awt.Graphics g) {
-        if (!paintingDefault && ui != null) {
+        if (ui != null) {
             // The JDK hands the delegate a scratch copy, so a UI that translates or
             // changes the clip cannot disturb paintBorder/paintChildren.
             java.awt.Graphics scratch = (g == null) ? null : g.create();
@@ -1515,30 +1877,6 @@ public class JComponent extends Container {
             border.paintBorder(this, g, 0, 0, getWidth(), getHeight());
         }
     }
-
-    private boolean paintingDefault;
-
-    /**
-     * The delegate paint() hands the component to, or null when the component paints itself
-     * (no UI installed, or the module's own painter is running); a delegate's update() does
-     * the opaque fill, so paint() fills only when this is null.
-     */
-    private javax.swing.plaf.ComponentUI paintUI() {
-        return paintingDefault ? null : ui;
-    }
-    /** The J* classes not yet moved to delegates paint through here; same scratch copy as paintComponent. */
-    protected final boolean paintDelegate(java.awt.Graphics g) {
-        if (ui == null || paintingDefault) return false;
-        java.awt.Graphics scratch = (g == null) ? null : g.create();
-        try {
-            ui.update(scratch, this);
-        } finally {
-            if (scratch != null) scratch.dispose();
-        }
-        return true;
-    }
-    public final void hostPaintDefaultComponent(java.awt.Graphics g){boolean old=paintingDefault;paintingDefault=true;try{paintComponent(g);}finally{paintingDefault=old;}}
-    public final java.awt.Dimension hostDefaultPreferredSize(){return getPreferredSize();}
 
     /** Host-side bridges so the Compose paint walker can invoke our protected paint hooks. */
     public final void hostPaintComponent(java.awt.Graphics g) {
@@ -1561,4 +1899,421 @@ public class JComponent extends Container {
         if (font != null) g.setFont(font);
     }
     public final void hostPaintBorder(java.awt.Graphics g) { paintBorder(g); }
+
+    private static final int RESERVED_1                               = 15;
+
+    private static final int RESERVED_2                               = 16;
+
+    private static final int RESERVED_3                               = 17;
+
+    private static final int RESERVED_4                               = 18;
+
+    private static final int RESERVED_5                               = 19;
+
+    private static final int RESERVED_6                               = 20;
+
+    private static final int WRITE_OBJ_COUNTER_LAST                   = 21;
+
+    /* --- Transitional java.awt.Component Support ---
+     * The methods and fields in this section will migrate to
+     * java.awt.Component in the next JDK release.
+     */
+
+    /**
+     * Returns true if this component is lightweight, that is, if it doesn't
+     * have a native window system peer.
+     *
+     * @return c instanceof JComponent || !(c instanceof Window || c instanceof Applet || c instanceof java.awt.Canvas);
+    }
+
+    /**
+     * Returns the <code>Component</code>'s "visible rect rectangle" -  the
+     * intersection of the visible rectangles for the component <code>c</code>
+     * and all of its ancestors.  The return value is stored in
+     * <code>visibleRect</code>.
+     *
+     * @param c  the component
+     * @param visibleRect  a <code>Rectangle</code> computed as the
+     *          intersection of all visible rectangles for the component
+     *          <code>c</code> and all of its ancestors -- this is the
+     *          return value for this method
+     * @see #getVisibleRect
+     */
+    static final void computeVisibleRect(Component c, Rectangle visibleRect) {
+        Container p = c.getParent();
+        Rectangle bounds = c.getBounds();
+
+        if (p == null || p instanceof Window || p instanceof Applet) {
+            visibleRect.setBounds(0, 0, bounds.width, bounds.height);
+        } else {
+            computeVisibleRect(p, visibleRect);
+            visibleRect.x -= bounds.x;
+            visibleRect.y -= bounds.y;
+            SwingUtilities.computeIntersection(0,0,bounds.width,bounds.height,visibleRect);
+        }
+    }
+
+    /**
+     * Returns the <code>Component</code>'s "visible rect rectangle" -  the
+     * intersection of the visible rectangles for this component
+     * and all of its ancestors.  The return value is stored in
+     * <code>visibleRect</code>.
+     *
+     * @param visibleRect a <code>Rectangle</code> computed as the
+     *          intersection of all visible rectangles for this
+     *          component and all of its ancestors -- this is the return
+     *          value for this method
+     * @see #getVisibleRect
+     */
+    public void computeVisibleRect(Rectangle visibleRect) {
+        computeVisibleRect(this, visibleRect);
+    }
+
+    /**
+     * Returns the top-level ancestor of this component (either the
+     * containing <code>Window</code> or <code>Applet</code>),
+     * or <code>null</code> if this component has not
+     * been added to any container.
+     *
+     * @return the top-level <code>Container</code> that this component is in,
+     *          or <code>null</code> if not in any container
+     */
+    public Container getTopLevelAncestor() {
+        for(Container p = this; p != null; p = p.getParent()) {
+            if(p instanceof Window || p instanceof Applet) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    // The JDK counts nested writes here: compWriteObjectNotify() uninstalls the UI before a write and
+    // writeObject() installs it again once the count is back to 0. The shadow never uninstalls a UI for
+    // a write, so there is no write to count and nothing to install again: the count stays 0, and the
+    // subclasses' writeObject() methods keep the JDK's text.
+    static void setWriteObjCounter(JComponent comp, byte count) {
+    }
+
+    static byte getWriteObjCounter(JComponent comp) {
+        return 0;
+    }
+
+    /**
+     *  Returns true if the component is currently painting a tile.
+     *  If this method returns true, paint will be called again for another
+     *  tile. This method returns false if you are not painting a tile or
+     *  if the last tile is painted.
+     *  Use this method to keep some state you might need between tiles.
+     *
+     *  @return  true if the component is currently painting a tile,
+     *          false otherwise
+     */
+    public boolean isPaintingTile() {
+        // The host paints a component's whole dirty area in one pass; there are never tiles.
+        return false;
+    }
+
+    /** Enables or disables diagnostic information about every graphics
+      * operation performed within the component or one of its children.
+      *
+      * @param debugOptions  determines how the component should display
+      *         the information;  one of the following options:
+      * <ul>
+      * <li>DebugGraphics.LOG_OPTION - causes a text message to be printed.
+      * <li>DebugGraphics.FLASH_OPTION - causes the drawing to flash several
+      * times.
+      * <li>DebugGraphics.BUFFERED_OPTION - creates an
+      *         <code>ExternalWindow</code> that displays the operations
+      *         performed on the View's offscreen buffer.
+      * <li>DebugGraphics.NONE_OPTION disables debugging.
+      * <li>A value of 0 causes no changes to the debugging options.
+      * </ul>
+      * <code>debugOptions</code> is bitwise OR'd into the current value
+      *
+      * @beaninfo
+      *   preferred: true
+      *        enum: NONE_OPTION DebugGraphics.NONE_OPTION
+      *              LOG_OPTION DebugGraphics.LOG_OPTION
+      *              FLASH_OPTION DebugGraphics.FLASH_OPTION
+      *              BUFFERED_OPTION DebugGraphics.BUFFERED_OPTION
+      * description: Diagnostic options for graphics operations.
+      */
+    public void setDebugGraphicsOptions(int debugOptions) {
+        DebugGraphics.setDebugOptions(this, debugOptions);
+    }
+
+    /** Returns the state of graphics debugging.
+      *
+      * @return a bitwise OR'd flag of zero or more of the following options:
+      * <ul>
+      * <li>DebugGraphics.LOG_OPTION - causes a text message to be printed.
+      * <li>DebugGraphics.FLASH_OPTION - causes the drawing to flash several
+      * times.
+      * <li>DebugGraphics.BUFFERED_OPTION - creates an
+      *         <code>ExternalWindow</code> that displays the operations
+      *         performed on the View's offscreen buffer.
+      * <li>DebugGraphics.NONE_OPTION disables debugging.
+      * <li>A value of 0 causes no changes to the debugging options.
+      * </ul>
+      * @see #setDebugGraphicsOptions
+      */
+    public int getDebugGraphicsOptions() {
+        return DebugGraphics.getDebugOptions(this);
+    }
+
+    /**
+     * Returns true if debug information is enabled for this
+     * <code>JComponent</code> or one of its parents.
+     */
+    int shouldDebugGraphics() {
+        return DebugGraphics.shouldComponentDebug(this);
+    }
+
+    /**
+     * Returns the <code>JRootPane</code> ancestor for this component.
+     *
+     * @return the <code>JRootPane</code> that contains this component,
+     *          or <code>null</code> if no <code>JRootPane</code> is found
+     */
+    public JRootPane getRootPane() {
+        return SwingUtilities.getRootPane(this);
+    }
+
+
+
+    /**
+     * Processes any key events that the component itself
+     * recognizes.  This is called after the focus
+     * manager and any interested listeners have been
+     * given a chance to steal away the event.  This
+     * method is called only if the event has not
+     * yet been consumed.  This method is called prior
+     * to the keyboard UI logic.
+     * <p>
+     * This method is implemented to do nothing.  Subclasses would
+     * normally override this method if they process some
+     * key events themselves.  If the event is processed,
+     * it should be consumed.
+     */
+    protected void processComponentKeyEvent(KeyEvent e) {
+    }
+
+    /** Overrides <code>processKeyEvent</code> to process events. **/
+    protected void processKeyEvent(KeyEvent e) {
+      boolean result;
+      boolean shouldProcessKey;
+
+      // This gives the key event listeners a crack at the event
+      super.processKeyEvent(e);
+
+      // give the component itself a crack at the event
+      if (! e.isConsumed()) {
+          processComponentKeyEvent(e);
+      }
+
+      shouldProcessKey = KeyboardState.shouldProcess(e);
+
+      if(e.isConsumed()) {
+        return;
+      }
+
+      if (shouldProcessKey && processKeyBindings(e, e.getID() ==
+                                                 KeyEvent.KEY_PRESSED)) {
+          e.consume();
+      }
+    }
+
+    static final class IntVector {
+        int array[] = null;
+        int count = 0;
+        int capacity = 0;
+
+        int size() {
+            return count;
+        }
+
+        int elementAt(int index) {
+            return array[index];
+        }
+
+        void addElement(int value) {
+            if (count == capacity) {
+                capacity = (capacity + 2) * 2;
+                int[] newarray = new int[capacity];
+                if (count > 0) {
+                    System.arraycopy(array, 0, newarray, 0, count);
+                }
+                array = newarray;
+            }
+            array[count++] = value;
+        }
+
+        void setElementAt(int value, int index) {
+            array[index] = value;
+        }
+    }
+
+    static class KeyboardState implements java.io.Serializable {
+        private static final Object keyCodesKey =
+            JComponent.KeyboardState.class;
+
+        // Get the array of key codes from the AppContext.
+        static IntVector getKeyCodeArray() {
+            IntVector iv =
+                (IntVector)SwingUtilities.appContextGet(keyCodesKey);
+            if (iv == null) {
+                iv = new IntVector();
+                SwingUtilities.appContextPut(keyCodesKey, iv);
+            }
+            return iv;
+        }
+
+        static void registerKeyPressed(int keyCode) {
+            IntVector kca = getKeyCodeArray();
+            int count = kca.size();
+            int i;
+            for(i=0;i<count;i++) {
+                if(kca.elementAt(i) == -1){
+                    kca.setElementAt(keyCode, i);
+                    return;
+                }
+            }
+            kca.addElement(keyCode);
+        }
+
+        static void registerKeyReleased(int keyCode) {
+            IntVector kca = getKeyCodeArray();
+            int count = kca.size();
+            int i;
+            for(i=0;i<count;i++) {
+                if(kca.elementAt(i) == keyCode) {
+                    kca.setElementAt(-1, i);
+                    return;
+                }
+            }
+        }
+
+        static boolean keyIsPressed(int keyCode) {
+            IntVector kca = getKeyCodeArray();
+            int count = kca.size();
+            int i;
+            for(i=0;i<count;i++) {
+                if(kca.elementAt(i) == keyCode) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Updates internal state of the KeyboardState and returns true
+         * if the event should be processed further.
+         */
+        static boolean shouldProcess(KeyEvent e) {
+            switch (e.getID()) {
+            case KeyEvent.KEY_PRESSED:
+                if (!keyIsPressed(e.getKeyCode())) {
+                    registerKeyPressed(e.getKeyCode());
+                }
+                return true;
+            case KeyEvent.KEY_RELEASED:
+                // We are forced to process VK_PRINTSCREEN separately because
+                // the Windows doesn't generate the key pressed event for
+                // printscreen and it block the processing of key release
+                // event for printscreen.
+                if (keyIsPressed(e.getKeyCode()) || e.getKeyCode()==KeyEvent.VK_PRINTSCREEN) {
+                    registerKeyReleased(e.getKeyCode());
+                    return true;
+                }
+                return false;
+            case KeyEvent.KEY_TYPED:
+                return true;
+            default:
+                // Not a known KeyEvent type, bail.
+                return false;
+            }
+      }
+    }
+
+
+
+    /* --- Transitional java.awt.Component Support ---
+     * The methods and fields in this section will migrate to
+     * java.awt.Component in the next JDK release.
+     */
+
+    /**
+     * Returns true if this component is lightweight, that is, if it doesn't
+     * have a native window system peer.
+     *
+     * @return true if this component is lightweight
+     */
+    public static boolean isLightweightComponent(Component c) {
+        return c.isLightweight();
+    }
+
+
+
+    /**
+     * Stores the bounds of this component into "return value"
+     * <code>rv</code> and returns <code>rv</code>.
+     * If <code>rv</code> is <code>null</code> a new <code>Rectangle</code>
+     * is allocated.  This version of <code>getBounds</code> is useful
+     * if the caller wants to avoid allocating a new <code>Rectangle</code>
+     * object on the heap.
+     *
+     * @param rv the return value, modified to the component's bounds
+     * @return <code>rv</code>; if <code>rv</code> is <code>null</code>
+     *          return a newly created <code>Rectangle</code> with this
+     *          component's bounds
+     */
+    public Rectangle getBounds(Rectangle rv) {
+        if (rv == null) {
+            return new Rectangle(getX(), getY(), getWidth(), getHeight());
+        }
+        else {
+            rv.setBounds(getX(), getY(), getWidth(), getHeight());
+            return rv;
+        }
+    }
+
+
+
+    /**
+     * Stores the x,y origin of this component into "return value"
+     * <code>rv</code> and returns <code>rv</code>.
+     * If <code>rv</code> is <code>null</code> a new <code>Point</code>
+     * is allocated.  This version of <code>getLocation</code> is useful
+     * if the caller wants to avoid allocating a new <code>Point</code>
+     * object on the heap.
+     *
+     * @param rv the return value, modified to the component's location
+     * @return <code>rv</code>
+     */
+    public Point getLocation(Point rv) {
+        if (rv == null) {
+            return new Point(getX(), getY());
+        }
+        else {
+            rv.setLocation(getX(), getY());
+            return rv;
+        }
+    }
+
+
+
+    /**
+     * Returns true if this component tiles its children -- that is, if
+     * it can guarantee that the children will not overlap.  The
+     * repainting system is substantially more efficient in this
+     * common case.  <code>JComponent</code> subclasses that can't make this
+     * guarantee, such as <code>JLayeredPane</code>,
+     * should override this method to return false.
+     *
+     * @return always returns true
+     */
+    public boolean isOptimizedDrawingEnabled() {
+        return true;
+    }
+
 }

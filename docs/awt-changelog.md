@@ -77,11 +77,23 @@ this work.
 - The heavyweight AWT widgets as lightweight ports.
 - `UIManager`, `UIDefaults` and the Basic look and feel's defaults, borders and icons, which the delegates paint through.
 
-### #68 Text editing and HTML (in part)
+### #68 Text editing and HTML
 
 - The `javax.swing.text` document model: `AbstractDocument` with `GapContent`,
   `DefaultStyledDocument`'s element buffer, `StyleContext` and the attribute sets.
 - The formatters behind `JFormattedTextField`.
+- The `View` tree, `BasicTextUI` with `DefaultCaret`, the editor kit actions, `JEditorPane`, `JTextPane` and `JPasswordField`.
+- `javax.swing.text.html` with its parser, style sheets and form views; `BasicHTML` renders HTML
+  labels through it, and `HtmlTextRenderer` is gone.
+- `javax.swing.text.rtf`.
+- `TextLayout`, `TextHitInfo` and `LineBreakMeasurer`.
+
+### Look and feel
+
+- Metal, Synth and Nimbus, and the Basic delegates of every component, internal frames included.
+- FlatLaf: `RuneLiteLAF` installs and its delegates paint the sidebar.
+- Client properties report their changes, which is how FlatLaf's style classes reach a button.
+- Swing's own strings come from the JDK's resource bundles, translations included.
 
 ### #69 Drag-and-drop and data transfer
 
@@ -126,16 +138,10 @@ this work.
 
 ## Known open work
 
-- **Text layout (#64):** `TextLayout`, `TextHitInfo` and `LineBreakMeasurer`.
-- **Internal frames (#65):** the Basic UIs that paint them (`BasicInternalFrameUI`, the title pane, `BasicDesktopPaneUI`, `BasicDesktopIconUI`).
-- **Text editing and HTML (#68):**
-  - the `javax.swing.text` View hierarchy and `BasicTextUI` with `DefaultCaret` and the editor kit actions;
-  - full API parity for `JTextPane`, `JEditorPane` and `JPasswordField`;
-  - the `javax.swing.text.html` port, which retires `HtmlTextRenderer`;
-  - RTF.
-- **Look and feel:** Metal, Synth, Nimbus, and FlatLaf painting the RuneLite sidebar end to end.
-- **The contract suite:** the last GitHub CI run of `run-awt-contracts.py` had 28 failures and 5
-  errors. `tools-src/awt-contracts-known-failures.txt` lists those 33 runs, so CI passes over them
-  while any new failure still fails the build. A failure in `[jdk]` mode points at the contract or
-  its runner; a `[patched]`-only failure is a gap in the shadow classes. The closing gate for the
-  AWT set is `run-awt-contracts.py --strict` green in both modes, with the list empty.
+- **On a device:** the sidebar now paints through FlatLaf's delegates, menus, tabs, lists and scroll
+  bars included. That has been compared with the desktop on the host only; compare screenshots with
+  `tools-src/compare-sidebar-screenshots.py`.
+- **Java serialization of Swing components** is not ported (`android-awt/PORTING.md`, section 12).
+- **The contract suite** passes in both modes (`run-awt-contracts.py --strict`, 144 runs) on a
+  Windows host with JDK 21. Six `[jdk]` runs failed on a Linux CI machine in November 2026 for what
+  looked like reasons of that machine, and have not been run there since.

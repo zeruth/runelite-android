@@ -300,12 +300,14 @@ public class BasicToolBarUI extends ToolBarUI implements SwingConstants {
             SwingUtilities.replaceUIInputMap(toolBar,
                     JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, (InputMap) map);
         }
-        ActionMap actions = new ActionMapUIResource();
-        actions.put("navigateRight", new NavigateAction(EAST));
-        actions.put("navigateLeft", new NavigateAction(WEST));
-        actions.put("navigateUp", new NavigateAction(NORTH));
-        actions.put("navigateDown", new NavigateAction(SOUTH));
-        SwingUtilities.replaceUIActionMap(toolBar, actions);
+        LazyActionMap.installLazyActionMap(toolBar, BasicToolBarUI.class, "ToolBar.actionMap");
+    }
+
+    static void loadActionMap(LazyActionMap map) {
+        map.put("navigateRight", new NavigateAction(EAST));
+        map.put("navigateLeft", new NavigateAction(WEST));
+        map.put("navigateUp", new NavigateAction(NORTH));
+        map.put("navigateDown", new NavigateAction(SOUTH));
     }
 
     protected void uninstallKeyboardActions() {
@@ -813,7 +815,7 @@ public class BasicToolBarUI extends ToolBarUI implements SwingConstants {
     }
 
     @SuppressWarnings("serial") // Same-version serialization only
-    private final class NavigateAction extends AbstractAction {
+    private static final class NavigateAction extends AbstractAction {
         private final int direction;
 
         NavigateAction(int direction) {
@@ -821,7 +823,12 @@ public class BasicToolBarUI extends ToolBarUI implements SwingConstants {
         }
 
         public void actionPerformed(ActionEvent e) {
-            navigateFocusedComp(direction);
+            // One map serves every tool bar, so the delegate is the event's, as the JDK's Actions.
+            BasicToolBarUI ui = (BasicToolBarUI) BasicLookAndFeel.getUIOfType(
+                    ((JToolBar) e.getSource()).getUI(), BasicToolBarUI.class);
+            if (ui != null) {
+                ui.navigateFocusedComp(direction);
+            }
         }
     }
 

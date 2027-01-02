@@ -536,12 +536,10 @@ public abstract class View implements SwingConstants {
                 x = mcp.x;
             }
             if (direction == NORTH) {
-                Rectangle bounds = target.modelToView(pos);
-                pos = target.viewToModel(new Point(x, bounds.y - 1));
+                pos = Utilities.getPositionAbove(target, pos, x);
             }
             else {
-                Rectangle bounds = target.modelToView(pos);
-                pos = target.viewToModel(new Point(x, bounds.y + bounds.height));
+                pos = Utilities.getPositionBelow(target, pos, x);
             }
         }
             break;

@@ -24,6 +24,7 @@
  */
 package java.awt;
 
+import javax.accessibility.AccessibleRole;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
 import java.awt.event.MouseEvent;
@@ -52,7 +53,7 @@ import net.runelite.awt.impl.AwtWidgets;
  * @author      Amy Fowler
  * @author      Tim Prinzing
  */
-public class ScrollPane extends Container {
+public class ScrollPane extends Container implements javax.accessibility.Accessible {
 
     /**
      * Specifies that horizontal/vertical scrollbar should be shown
@@ -644,5 +645,67 @@ public class ScrollPane extends Container {
         }
 
         private ScrollPane scroller;
+    }
+
+
+    /**
+     * This class implements accessibility support for the
+     * <code>ScrollPane</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to scroll pane user-interface
+     * elements.
+     * @since 1.3
+     */
+    protected class AccessibleAWTScrollPane extends AccessibleAWTContainer
+    {
+        /*
+         * JDK 1.3 serialVersionUID
+         */
+        private static final long serialVersionUID = 6100703663886637L;
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of the
+         * object
+         * @see AccessibleRole
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.SCROLL_PANE;
+        }
+
+    }
+
+    /**
+     * If wheel scrolling is enabled, we return true for MouseWheelEvents
+     * @since 1.4
+     */
+    protected boolean eventTypeEnabled(int type) {
+        if (type == MouseEvent.MOUSE_WHEEL && isWheelScrollingEnabled()) {
+            return true;
+        }
+        else {
+            return super.eventTypeEnabled(type);
+        }
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+    /**
+     * Gets the AccessibleContext associated with this ScrollPane.
+     * For scroll panes, the AccessibleContext takes the form of an
+     * AccessibleAWTScrollPane.
+     * A new AccessibleAWTScrollPane instance is created if necessary.
+     *
+     * @return an AccessibleAWTScrollPane that serves as the
+     *         AccessibleContext of this ScrollPane
+     * @since 1.3
+     */
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleAWTScrollPane();
+        }
+        return accessibleContext;
     }
 }

@@ -25,6 +25,7 @@
 
 package javax.swing;
 
+import javax.accessibility.AccessibleRole;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Graphics;
@@ -604,5 +605,21 @@ public final class JLayer<V extends Component>
             }
             return super.contains(x, y);
         }
+    }
+
+    /**
+     * Gets the AccessibleContext associated with this {@code JLayer}.
+     *
+     * @return the AccessibleContext associated with this {@code JLayer}.
+     */
+    public javax.accessibility.AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleJComponent() {
+                public AccessibleRole getAccessibleRole() {
+                    return AccessibleRole.PANEL;
+                }
+            };
+        }
+        return accessibleContext;
     }
 }

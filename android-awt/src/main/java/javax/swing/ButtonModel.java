@@ -57,4 +57,20 @@ public interface ButtonModel extends ItemSelectable {
     void removeItemListener(ItemListener l);
     void addChangeListener(ChangeListener l);
     void removeChangeListener(ChangeListener l);
+
+    // JDK 9+ (10): jdk17u src/java.desktop/share/classes/javax/swing/ButtonModel.java
+    /**
+     * Returns the group that the button belongs to.
+     * Normally used with radio buttons, which are mutually
+     * exclusive within their group.
+     *
+     * @implSpec The default implementation of this method returns {@code null}.
+     * Subclasses should return the group set by setGroup().
+     *
+     * @return the <code>ButtonGroup</code> that the button belongs to
+     * @since 10
+     */
+    default ButtonGroup getGroup() {
+        return null;
+    }
 }

@@ -93,7 +93,7 @@ public final class CompressedAudio {
     private static final int SYNC_WINDOW = 4096;
 
     private static final String ANDROID_DECODER = "net.runelite.awt.impl.MediaCodecAudioDecoder";
-    private static final Decoder NONE = new Decoder() {
+    public static final Decoder NONE = new Decoder() {
         @Override
         public AudioInputStream decode(File file, boolean temporary, AudioFormat encoded) throws IOException {
             throw new IOException("No compressed-audio decoder on this platform");

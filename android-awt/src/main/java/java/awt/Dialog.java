@@ -209,12 +209,14 @@ public class Dialog extends Window {
      * event queue, so posted events and {@code invokeLater} tasks (the host's close request
      * among them) keep running; on any other thread by waiting.
      */
-    @Override public void setVisible(boolean visible) {
+    @Override public void setVisible(boolean b) { super.setVisible(b); }
+
+    @Override void changeVisible(boolean visible) {
         boolean block = visible && isModal() && !isVisible();
         SecondaryLoop loop = block && EventQueue.isDispatchThread()
             ? Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop() : null;
         if (loop != null) modalLoop = loop;
-        super.setVisible(visible);
+        super.changeVisible(visible);
         if (!visible) {
             synchronized (modalLock) { modalLock.notifyAll(); }
             SecondaryLoop current = modalLoop;

@@ -1,34 +1,32 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package javax.swing;
+
+import javax.swing.event.SwingPropertyChangeSupport;
+import java.security.AccessController;
+import sun.security.action.GetPropertyAction;
 
 import java.awt.event.ActionEvent;
 import java.beans.PropertyChangeEvent;
@@ -41,6 +39,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public abstract class AbstractAction implements Action, Cloneable, Serializable {
     private static final long serialVersionUID = -1748743320228L;
 
+    private static Boolean RECONFIGURE_ON_NULL;
     protected boolean enabled = true;
     private Map<String, Object> values = new HashMap<>();
     // Buttons built from this action (AbstractButton.setAction) listen here to follow
@@ -107,4 +106,58 @@ public abstract class AbstractAction implements Action, Cloneable, Serializable 
         copy.listeners = null;
         return copy;
     }
+
+    /**
+     * Whether or not to reconfigure all action properties from the
+     * specified event.
+     */
+    static boolean shouldReconfigure(PropertyChangeEvent e) {
+        if (e.getPropertyName() == null) {
+            synchronized(AbstractAction.class) {
+                if (RECONFIGURE_ON_NULL == null) {
+                    RECONFIGURE_ON_NULL = Boolean.valueOf(
+                        AccessController.doPrivileged(new GetPropertyAction(
+                        "swing.actions.reconfigureOnNull", "false")));
+                }
+                return RECONFIGURE_ON_NULL;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Sets the enabled state of a component from an Action.
+     *
+     * @param c the Component to set the enabled state on
+     * @param a the Action to set the enabled state from, may be null
+     */
+    static void setEnabledFromAction(JComponent c, Action a) {
+        c.setEnabled((a != null) ? a.isEnabled() : true);
+    }
+
+    /**
+     * Sets the tooltip text of a component from an Action.
+     *
+     * @param c the Component to set the tooltip text on
+     * @param a the Action to set the tooltip text from, may be null
+     */
+    static void setToolTipTextFromAction(JComponent c, Action a) {
+        c.setToolTipText(a != null ?
+                         (String)a.getValue(Action.SHORT_DESCRIPTION) : null);
+    }
+
+    static boolean hasSelectedKey(Action a) {
+        return (a != null && a.getValue(Action.SELECTED_KEY) != null);
+    }
+
+    static boolean isSelected(Action a) {
+        return Boolean.TRUE.equals(a.getValue(Action.SELECTED_KEY));
+    }
+
+
+    /**
+     * If any <code>PropertyChangeListeners</code> have been registered, the
+     * <code>changeSupport</code> field describes them.
+     */
+    protected SwingPropertyChangeSupport changeSupport;
 }

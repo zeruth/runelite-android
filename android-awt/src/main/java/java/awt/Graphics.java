@@ -171,6 +171,7 @@ public abstract class Graphics {
     public void fillPolygon(Polygon p) { fillPolygon(p.xpoints, p.ypoints, p.npoints); }
 
     public abstract void drawString(String str, int x, int y);
+    public abstract void drawString(java.text.AttributedCharacterIterator iterator, int x, int y);
 
     public void drawChars(char[] data, int offset, int length, int x, int y) {
         drawString(new String(data, offset, length), x, y);
@@ -200,5 +201,27 @@ public abstract class Graphics {
 
     public void finalize() {
         dispose();
+    }
+
+    /**
+     * Returns the bounding rectangle of the current clipping area.
+     * @return      the bounding rectangle of the current clipping area
+     *              or <code>null</code> if no clip is set.
+     * @deprecated As of JDK version 1.1,
+     * replaced by <code>getClipBounds()</code>.
+     */
+    @Deprecated
+    public Rectangle getClipRect() {
+        return getClipBounds();
+    }
+
+
+    /**
+     * Returns a <code>String</code> object representing this
+     *                        <code>Graphics</code> object's value.
+     * @return       a string representation of this graphics context.
+     */
+    public String toString() {
+        return getClass().getName() + "[font=" + getFont() + ",color=" + getColor() + "]";
     }
 }

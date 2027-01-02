@@ -24,6 +24,9 @@
  */
 package javax.swing.plaf.basic;
 
+import java.awt.Toolkit;
+import sun.awt.SunToolkit;
+
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -127,6 +130,8 @@ public abstract class BasicLookAndFeel extends LookAndFeel implements java.io.Se
      * {@inheritDoc}
      */
     public void uninitialize() {
+        // The JDK also drops its mouse grabber and AWT event listener, which the shadow does not install.
+        BasicPopupMenuUI.uninstallKeyboardHelper();
     }
 
     /**
@@ -341,9 +346,9 @@ public abstract class BasicLookAndFeel extends LookAndFeel implements java.io.Se
         return new UIDefaults.ProxyLazyValue(className, methodName);
     }
 
-    /** {@code SwingUtilities2.makeIcon(getClass(), BasicLookAndFeel.class, path)} of the JDK. */
-    private static Object icon(String path) {
-        return LookAndFeel.makeIcon(BasicLookAndFeel.class, path);
+    /** The look and feel's own image of that name, or the nearest superclass's. */
+    private Object icon(String path) {
+        return sun.swing.SwingUtilities2.makeIcon(getClass(), BasicLookAndFeel.class, path);
     }
 
     /**
@@ -2212,5 +2217,13 @@ public abstract class BasicLookAndFeel extends LookAndFeel implements java.io.Se
                 }
             }
         }
+    }
+
+    static int getFocusAcceleratorKeyMask() {
+        Toolkit tk = Toolkit.getDefaultToolkit();
+        if (tk instanceof SunToolkit) {
+            return ((SunToolkit)tk).getFocusAcceleratorKeyMask();
+        }
+        return ActionEvent.ALT_MASK;
     }
 }

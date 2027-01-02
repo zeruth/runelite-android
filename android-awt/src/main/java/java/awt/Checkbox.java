@@ -24,6 +24,12 @@
  */
 package java.awt;
 
+import javax.accessibility.AccessibleStateSet;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleState;
+import javax.accessibility.AccessibleValue;
+import javax.accessibility.AccessibleAction;
+import javax.accessibility.AccessibleContext;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
 import java.awt.event.KeyEvent;
@@ -52,7 +58,7 @@ import net.runelite.awt.impl.ListenerChain;
  * @see         java.awt.CheckboxGroup
  * @since       JDK1.0
  */
-public class Checkbox extends Component implements ItemSelectable {
+public class Checkbox extends Component implements ItemSelectable, javax.accessibility.Accessible {
 
     /** The size of the box (or radio circle) the peers draw. */
     private static final int BOX = 13;
@@ -343,6 +349,7 @@ public class Checkbox extends Component implements ItemSelectable {
         if (l == null) {
             return;
         }
+        newEventsOnly = true;
         itemListener = ListenerChain.add(itemListener, l);
     }
 
@@ -516,5 +523,192 @@ public class Checkbox extends Component implements ItemSelectable {
             str += ",label=" + label;
         }
         return str + ",state=" + state;
+    }
+
+
+    /**
+     * This class implements accessibility support for the
+     * <code>Checkbox</code> class.  It provides an implementation of the
+     * Java Accessibility API appropriate to checkbox user-interface elements.
+     * @since 1.3
+     */
+    protected class AccessibleAWTCheckbox extends AccessibleAWTComponent
+        implements ItemListener, AccessibleAction, AccessibleValue
+    {
+        /*
+         * JDK 1.3 serialVersionUID
+         */
+        private static final long serialVersionUID = 7881579233144754107L;
+
+        public AccessibleAWTCheckbox() {
+            super();
+            Checkbox.this.addItemListener(this);
+        }
+
+        /**
+         * Fire accessible property change events when the state of the
+         * toggle button changes.
+         */
+        public void itemStateChanged(ItemEvent e) {
+            Checkbox cb = (Checkbox) e.getSource();
+            if (Checkbox.this.accessibleContext != null) {
+                if (cb.getState()) {
+                    Checkbox.this.accessibleContext.firePropertyChange(
+                            AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                            null, AccessibleState.CHECKED);
+                } else {
+                    Checkbox.this.accessibleContext.firePropertyChange(
+                            AccessibleContext.ACCESSIBLE_STATE_PROPERTY,
+                            AccessibleState.CHECKED, null);
+                }
+            }
+        }
+
+        /**
+         * Get the AccessibleAction associated with this object.  In the
+         * implementation of the Java Accessibility API for this class,
+         * return this object, which is responsible for implementing the
+         * AccessibleAction interface on behalf of itself.
+         *
+         * @return this object
+         */
+        public AccessibleAction getAccessibleAction() {
+            return this;
+        }
+
+        /**
+         * Get the AccessibleValue associated with this object.  In the
+         * implementation of the Java Accessibility API for this class,
+         * return this object, which is responsible for implementing the
+         * AccessibleValue interface on behalf of itself.
+         *
+         * @return this object
+         */
+        public AccessibleValue getAccessibleValue() {
+            return this;
+        }
+
+        /**
+         * Returns the number of Actions available in this object.
+         * If there is more than one, the first one is the "default"
+         * action.
+         *
+         * @return the number of Actions in this object
+         */
+        public int getAccessibleActionCount() {
+            return 0;  //  To be fully implemented in a future release
+        }
+
+        /**
+         * Return a description of the specified action of the object.
+         *
+         * @param i zero-based index of the actions
+         */
+        public String getAccessibleActionDescription(int i) {
+            return null;  //  To be fully implemented in a future release
+        }
+
+        /**
+         * Perform the specified Action on the object
+         *
+         * @param i zero-based index of actions
+         * @return true if the the action was performed; else false.
+         */
+        public boolean doAccessibleAction(int i) {
+            return false;    //  To be fully implemented in a future release
+        }
+
+        /**
+         * Get the value of this object as a Number.  If the value has not been
+         * set, the return value will be null.
+         *
+         * @return value of the object
+         * @see #setCurrentAccessibleValue
+         */
+        public Number getCurrentAccessibleValue() {
+            return null;  //  To be fully implemented in a future release
+        }
+
+        /**
+         * Set the value of this object as a Number.
+         *
+         * @return True if the value was set; else False
+         * @see #getCurrentAccessibleValue
+         */
+        public boolean setCurrentAccessibleValue(Number n) {
+            return false;  //  To be fully implemented in a future release
+        }
+
+        /**
+         * Get the minimum value of this object as a Number.
+         *
+         * @return Minimum value of the object; null if this object does not
+         * have a minimum value
+         * @see #getMaximumAccessibleValue
+         */
+        public Number getMinimumAccessibleValue() {
+            return null;  //  To be fully implemented in a future release
+        }
+
+        /**
+         * Get the maximum value of this object as a Number.
+         *
+         * @return Maximum value of the object; null if this object does not
+         * have a maximum value
+         * @see #getMinimumAccessibleValue
+         */
+        public Number getMaximumAccessibleValue() {
+            return null;  //  To be fully implemented in a future release
+        }
+
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of
+         * the object
+         * @see AccessibleRole
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.CHECK_BOX;
+        }
+
+        /**
+         * Get the state set of this object.
+         *
+         * @return an instance of AccessibleState containing the current state
+         * of the object
+         * @see AccessibleState
+         */
+        public AccessibleStateSet getAccessibleStateSet() {
+            AccessibleStateSet states = super.getAccessibleStateSet();
+            if (getState()) {
+                states.add(AccessibleState.CHECKED);
+            }
+            return states;
+        }
+
+
+    }
+
+/////////////////
+// Accessibility support
+////////////////
+
+
+    /**
+     * Gets the AccessibleContext associated with this Checkbox.
+     * For checkboxes, the AccessibleContext takes the form of an
+     * AccessibleAWTCheckbox.
+     * A new AccessibleAWTCheckbox is created if necessary.
+     *
+     * @return an AccessibleAWTCheckbox that serves as the
+     *         AccessibleContext of this Checkbox
+     * @since 1.3
+     */
+    public AccessibleContext getAccessibleContext() {
+        if (accessibleContext == null) {
+            accessibleContext = new AccessibleAWTCheckbox();
+        }
+        return accessibleContext;
     }
 }

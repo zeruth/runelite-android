@@ -90,7 +90,7 @@ public class ActionMap implements Serializable {
         if (parent == null) return keys();
         Object[] parentKeys = parent.allKeys();
         if (parentKeys == null) return keys();
-        java.util.Set<Object> all = new java.util.LinkedHashSet<>(map.keySet());
+        java.util.Set<Object> all = new java.util.LinkedHashSet<>(java.util.Arrays.asList(keys())); // a subclass may supply its own
         java.util.Collections.addAll(all, parentKeys);
         return all.toArray();
     }

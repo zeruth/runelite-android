@@ -45,7 +45,7 @@ import java.awt.Window;
  * {@link JRootPane}, and while root pane checking is enabled children, layout
  * and removal are forwarded to the content pane, as with {@code JFrame}.
  */
-public class JWindow extends Window implements javax.accessibility.Accessible, RootPaneContainer {
+public class JWindow extends Window implements javax.accessibility.Accessible, RootPaneContainer, TransferHandler.HasGetTransferHandler {
     private static final long serialVersionUID = 1L;
 
     /**
@@ -141,6 +141,7 @@ public class JWindow extends Window implements javax.accessibility.Accessible, R
     public void setTransferHandler(TransferHandler newHandler) {
         TransferHandler oldHandler = transferHandler;
         transferHandler = newHandler;
+        SwingUtilities.installSwingDropTargetAsNecessary(this, transferHandler);
         firePropertyChange("transferHandler", oldHandler, newHandler);
     }
 

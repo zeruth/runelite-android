@@ -408,6 +408,8 @@ public final class TestImageIOPluginsContracts {
     }
 
     public static void main(String[] args) throws Exception {
+        // The ported readers are under test, not the platform codec ImageIO puts ahead of them for PNG.
+        System.setProperty("net.runelite.awt.imageio.platformPng", "false");
         shadow = args.length > 0 && "shadow".equals(args[0]);
         roundTrips();
         pngParams();

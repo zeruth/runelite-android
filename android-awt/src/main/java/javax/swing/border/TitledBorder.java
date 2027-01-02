@@ -196,8 +196,7 @@ public class TitledBorder extends AbstractBorder
 
         this.label = new JLabel();
         this.label.setOpaque(false);
-        // BasicHTML.propertyKey: the title is rendered as plain text until the label renders it
-        this.label.putClientProperty("html", null);
+        this.label.putClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey, null);
     }
 
     /**

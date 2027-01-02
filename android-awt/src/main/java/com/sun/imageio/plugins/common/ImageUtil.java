@@ -25,6 +25,9 @@
 
 package com.sun.imageio.plugins.common;
 
+import javax.imageio.ImageReadParam;
+import java.util.Iterator;
+import java.awt.color.ICC_ColorSpace;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Transparency;
@@ -1163,5 +1166,68 @@ public class ImageUtil {
         // a MultiPixelPackedSampleModel, 1 bit per pixel, and 1 bit
         // pixel stride.
         return ImageUtil.isBinary(sm);
+    }
+
+    // JDK 9+ (9): jdk17u src/java.desktop/share/classes/com/sun/imageio/plugins/common/ImageUtil.java
+    /**
+     * Gets the destination image type.
+     */
+    public static final ImageTypeSpecifier
+        getDestinationType(ImageReadParam param,
+                           Iterator<ImageTypeSpecifier> imageTypes) throws IIOException {
+
+        if (imageTypes == null || !imageTypes.hasNext()) {
+            throw new IllegalArgumentException("imageTypes null or empty!");
+        }
+
+        ImageTypeSpecifier imageType = null;
+
+        // If param is non-null, use it
+        if (param != null) {
+            imageType = param.getDestinationType();
+        }
+
+        // No info from param, use fallback image type
+        if (imageType == null) {
+            Object o = imageTypes.next();
+            if (!(o instanceof ImageTypeSpecifier)) {
+                throw new IllegalArgumentException
+                    ("Non-ImageTypeSpecifier retrieved from imageTypes!");
+            }
+            imageType = (ImageTypeSpecifier)o;
+        } else {
+            boolean foundIt = false;
+            while (imageTypes.hasNext()) {
+                ImageTypeSpecifier type =
+                    imageTypes.next();
+                if (type.equals(imageType)) {
+                    foundIt = true;
+                    break;
+                }
+            }
+
+            if (!foundIt) {
+                throw new IIOException
+                    ("Destination type from ImageReadParam does not match!");
+            }
+        }
+
+        return imageType;
+    }
+
+    // JDK 9+ (9): jdk17u src/java.desktop/share/classes/com/sun/imageio/plugins/common/ImageUtil.java
+    /**
+     * Returns {@code true} if the given {@code ColorSpace} object is an
+     * instance of {@code ICC_ColorSpace} but is not one of the standard
+     * {@code ColorSpace}s returned by {@code ColorSpace.getInstance()}.
+     *
+     * @param  cs the {@code ColorSpace} to test
+     */
+    public static boolean isNonStandardICCColorSpace(ColorSpace cs) {
+        return cs instanceof ICC_ColorSpace && !cs.isCS_sRGB()
+                && !cs.equals(ColorSpace.getInstance(ColorSpace.CS_LINEAR_RGB))
+                && !cs.equals(ColorSpace.getInstance(ColorSpace.CS_GRAY))
+                && !cs.equals(ColorSpace.getInstance(ColorSpace.CS_CIEXYZ))
+                && !cs.equals(ColorSpace.getInstance(ColorSpace.CS_PYCC));
     }
 }

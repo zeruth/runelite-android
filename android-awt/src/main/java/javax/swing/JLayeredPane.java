@@ -24,6 +24,9 @@
  */
 package javax.swing;
 
+import java.awt.Color;
+import java.awt.Rectangle;
+import java.awt.Graphics;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.Hashtable;
@@ -36,6 +39,7 @@ import java.util.Hashtable;
  * frontmost child, which is what hit testing and painting order follow.
  */
 public class JLayeredPane extends JComponent implements javax.accessibility.Accessible {
+    private boolean optimizedDrawingPossible = true;
     private static final long serialVersionUID = 1L;
 
     public javax.accessibility.AccessibleContext getAccessibleContext() {
@@ -96,6 +100,7 @@ public class JLayeredPane extends JComponent implements javax.accessibility.Acce
         super.addImpl(comp, constraints, pos);
         comp.validate();
         comp.repaint();
+        validateOptimizedDrawing();
     }
 
     /** Remove the indexed component from this pane. */
@@ -106,6 +111,7 @@ public class JLayeredPane extends JComponent implements javax.accessibility.Acce
         if (c != null && !(c instanceof JComponent)) {
             getComponentToLayer().remove(c);
         }
+        validateOptimizedDrawing();
     }
 
     @Override
@@ -393,5 +399,82 @@ public class JLayeredPane extends JComponent implements javax.accessibility.Acce
 
         // Otherwise return the end of the layer
         return layerEnd;
+    }
+
+    /**
+     * Returns false if components in the pane can overlap, which makes
+     * optimized drawing impossible. Otherwise, returns true.
+     *
+     * @return false if components can overlap, else true
+     * @see JComponent#isOptimizedDrawingEnabled
+     */
+    public boolean isOptimizedDrawingEnabled() {
+        return optimizedDrawingPossible;
+    }
+
+    /**
+     * Returns a string representation of this JLayeredPane. This method
+     * is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
+     *
+     * @return  a string representation of this JLayeredPane.
+     */
+    protected String paramString() {
+        String optimizedDrawingPossibleString = (optimizedDrawingPossible ?
+                                                 "true" : "false");
+
+        return super.paramString() +
+        ",optimizedDrawingPossible=" + optimizedDrawingPossibleString;
+    }
+
+    private void validateOptimizedDrawing() {
+        boolean layeredComponentFound = false;
+        synchronized(getTreeLock()) {
+            Integer layer;
+
+            for (Component c : getComponents()) {
+                layer = null;
+
+                if(c instanceof JInternalFrame ||
+                       (c instanceof JComponent &&
+                        (layer = (Integer)((JComponent)c).
+                                     getClientProperty(LAYER_PROPERTY)) != null))
+                {
+                    if(layer != null && layer.equals(FRAME_CONTENT_LAYER))
+                        continue;
+                    layeredComponentFound = true;
+                    break;
+                }
+            }
+        }
+
+        if(layeredComponentFound)
+            optimizedDrawingPossible = false;
+        else
+            optimizedDrawingPossible = true;
+    }
+
+    /**
+     * Paints this JLayeredPane within the specified graphics context.
+     *
+     * @param g  the Graphics context within which to paint
+     */
+    public void paint(Graphics g) {
+        if(isOpaque()) {
+            Rectangle r = g.getClipBounds();
+            Color c = getBackground();
+            if(c == null)
+                c = Color.lightGray;
+            g.setColor(c);
+            if (r != null) {
+                g.fillRect(r.x, r.y, r.width, r.height);
+            }
+            else {
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
+        }
+        super.paint(g);
     }
 }

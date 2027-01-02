@@ -117,8 +117,11 @@ final class ColorChooserPanel extends AbstractColorChooserPanel
         }
         if ("RGB".equals(model.getName())) {
             JPanel row = new JPanel(new BorderLayout(4, 0));
-            row.add(new JLabel("Color Code"), BorderLayout.WEST);
+            JLabel label = new JLabel("Color Code");
+            row.add(label, BorderLayout.WEST);
             text = new JTextField(8);
+            label.setLabelFor(text);
+            label.setDisplayedMnemonic(sun.swing.SwingUtilities2.getUIDefaultsInt("ColorChooser.rgbHexCodeMnemonic"));
             text.addActionListener(this);
             row.add(text, BorderLayout.CENTER);
             add(row);

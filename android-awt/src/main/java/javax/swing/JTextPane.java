@@ -1,198 +1,493 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package javax.swing;
 
-import javax.swing.text.*;
 import java.awt.*;
+import java.awt.event.ActionEvent;
 
+import java.io.ObjectOutputStream;
+import java.io.ObjectInputStream;
+import java.io.IOException;
+
+import javax.swing.text.*;
+import javax.swing.event.*;
+import javax.swing.plaf.*;
+
+/**
+ * A text component that can be marked up with attributes that are
+ * represented graphically.
+ * You can find how-to information and examples of using text panes in
+ * <a href="https://docs.oracle.com/javase/tutorial/uiswing/components/text.html">Using Text Components</a>,
+ * a section in <em>The Java Tutorial.</em>
+ *
+ * <p>
+ * This component models paragraphs
+ * that are composed of runs of character level attributes.  Each
+ * paragraph may have a logical style attached to it which contains
+ * the default attributes to use if not overridden by attributes set
+ * on the paragraph or character run.  Components and images may
+ * be embedded in the flow of text.
+ *
+ * <dl>
+ * <dt><b><font size=+1>Newlines</font></b>
+ * <dd>
+ * For a discussion on how newlines are handled, see
+ * <a href="text/DefaultEditorKit.html">DefaultEditorKit</a>.
+ * </dl>
+ *
+ * <p>
+ * <strong>Warning:</strong> Swing is not thread safe. For more
+ * information see <a
+ * href="package-summary.html#threading">Swing's Threading
+ * Policy</a>.
+ * <p>
+ * <strong>Warning:</strong>
+ * Serialized objects of this class will not be compatible with
+ * future Swing releases. The current serialization support is
+ * appropriate for short term storage or RMI between applications running
+ * the same version of Swing.  As of 1.4, support for long term storage
+ * of all JavaBeans&trade;
+ * has been added to the <code>java.beans</code> package.
+ * Please see {@link java.beans.XMLEncoder}.
+ *
+ * @beaninfo
+ *   attribute: isContainer true
+ * description: A text component that can be marked up with attributes that are graphically represented.
+ *
+ * @author  Timothy Prinzing
+ * @see javax.swing.text.StyledEditorKit
+ */
 public class JTextPane extends JEditorPane {
-    private java.util.Set<Component> embeddedComponents = new java.util.HashSet<>();
-    private final MutableAttributeSet inputAttributes = new SimpleAttributeSet();
-    public String getUIClassID() { return "TextPaneUI"; }
+
+    /**
+     * Creates a new <code>JTextPane</code>.  A new instance of
+     * <code>StyledEditorKit</code> is
+     * created and set, and the document model set to <code>null</code>.
+     */
     public JTextPane() {
-        setDocument(new DefaultStyledDocument());
-        addCaretListener(e -> updateInputAttributes());
-    }
-    public JTextPane(Document doc) { this(); if (doc != null) setDocument(doc); }
-    public JTextPane(StyledDocument doc) { this((Document) doc); }
-    public StyledDocument getStyledDocument() { return (StyledDocument) getDocument(); }
-    public void setStyledDocument(StyledDocument doc) { setDocument(doc); }
-    public AttributeSet getCharacterAttributes() {
-        int offset = Math.min(getCaretPosition(), getDocument().getLength());
-        return getStyledDocument().getCharacterElement(offset).getAttributes();
-    }
-    public MutableAttributeSet getInputAttributes() { return inputAttributes; }
-    private void updateInputAttributes() {
-        if (inputAttributes == null || !(getDocument() instanceof StyledDocument)) return;
-        int start = getSelectionStart();
-        AttributeSet attrs = getStyledDocument().getCharacterElement(start == getSelectionEnd() ? Math.max(0, start - 1) : start).getAttributes();
-        inputAttributes.removeAttributes(inputAttributes);
-        inputAttributes.addAttributes(attrs);
-        inputAttributes.removeAttribute(StyleConstants.ComponentAttribute);
-        inputAttributes.removeAttribute(StyleConstants.IconAttribute);
-        inputAttributes.removeAttribute(StyleConstants.NameAttribute);
-    }
-    public void setCharacterAttributes(AttributeSet attrs, boolean replace) {
-        int start = getSelectionStart(), length = getSelectionEnd() - start;
-        if (length != 0) getStyledDocument().setCharacterAttributes(start, length, attrs, replace);
-        if (replace) inputAttributes.removeAttributes(inputAttributes);
-        inputAttributes.addAttributes(attrs);
-        revalidate(); repaint();
-    }
-    public void setParagraphAttributes(AttributeSet attrs, boolean replace) {
-        int start = getSelectionStart();
-        getStyledDocument().setParagraphAttributes(start, getSelectionEnd() - start, attrs, replace);
-        revalidate();
-        repaint();
+        super();
+        EditorKit editorKit = createDefaultEditorKit();
+        String contentType = editorKit.getContentType();
+        if (contentType != null
+            && getEditorKitClassNameForContentType(contentType) ==
+                 defaultEditorKitMap.get(contentType)) {
+            setEditorKitForContentType(contentType, editorKit);
+        }
+        setEditorKit(editorKit);
     }
 
-    @Override public void replaceSelection(String value) {
-        if (!isEditable()) return;
-        replaceStyledSelection(value, new SimpleAttributeSet(inputAttributes));
+    /**
+     * Creates a new <code>JTextPane</code>, with a specified document model.
+     * A new instance of <code>javax.swing.text.StyledEditorKit</code>
+     *  is created and set.
+     *
+     * @param doc the document model
+     */
+    public JTextPane(StyledDocument doc) {
+        this();
+        setStyledDocument(doc);
     }
-    private void replaceStyledSelection(String value, AttributeSet attrs) {
-        int start = getSelectionStart(), length = getSelectionEnd() - start;
-        try {
-            Document doc = getDocument();
-            if (doc instanceof AbstractDocument) ((AbstractDocument) doc).replace(start, length, value, attrs);
-            else { doc.remove(start, length); doc.insertString(start, value, attrs); }
-            setCaretPosition(start + (value == null ? 0 : value.length()));
-        } catch (BadLocationException e) { throw new IllegalArgumentException(e); }
+
+    /**
+     * Returns the class ID for the UI.
+     *
+     * @return the string "TextPaneUI"
+     *
+     * @see JComponent#getUIClassID
+     * @see UIDefaults#getUI
+     */
+    public String getUIClassID() {
+        return uiClassID;
     }
-    public void insertIcon(Icon icon) {
-        SimpleAttributeSet attrs = new SimpleAttributeSet();
-        StyleConstants.setIcon(attrs, icon);
-        replaceStyledSelection(" ", attrs);
-    }
-    public void insertComponent(Component component) {
-        SimpleAttributeSet attrs = new SimpleAttributeSet();
-        StyleConstants.setComponent(attrs, component);
-        replaceStyledSelection(" ", attrs);
-        if (component != null && component.getParent() != this) add(component);
-    }
-    private Font styledFont(AttributeSet attrs) {
-        Font base = getFont();
-        String family = attrs.isDefined(StyleConstants.FontFamily) ? StyleConstants.getFontFamily(attrs) : base.getFamily();
-        int size = attrs.isDefined(StyleConstants.FontSize) ? StyleConstants.getFontSize(attrs) : base.getSize();
-        return new Font(family, (StyleConstants.isBold(attrs) ? Font.BOLD : 0) | (StyleConstants.isItalic(attrs) ? Font.ITALIC : 0), size);
-    }
-    private static final class Layout {
-        final Rectangle[] positions;
-        int width, height;
-        Layout(int length) { positions = new Rectangle[length + 1]; }
-    }
-    private Layout layoutStyled(Graphics graphics) {
-        String text = getText();
-        Insets in = getInsets();
-        int available = Math.max(1, getWidth() - in.left - in.right);
-        int x = 0, y = in.top, lineHeight = getFontMetrics(getFont()).getHeight();
-        Layout layout = new Layout(text.length());
-        java.util.Set<Component> embedded = new java.util.HashSet<>();
-        for (int i = 0; i < text.length();) {
-            AttributeSet attrs = getStyledDocument().getCharacterElement(i).getAttributes();
-            Font font = styledFont(attrs);
-            FontMetrics fm = getFontMetrics(font);
-            Icon icon = StyleConstants.getIcon(attrs);
-            Component child = StyleConstants.getComponent(attrs);
-            int next = i + Character.charCount(text.codePointAt(i));
-            String glyph = text.substring(i, next);
-            Dimension childSize = child == null ? null : child.getPreferredSize();
-            int width = childSize != null ? childSize.width : icon != null ? icon.getIconWidth() : fm.stringWidth(glyph);
-            int height = childSize != null ? childSize.height : icon != null ? icon.getIconHeight() : fm.getHeight();
-            boolean newline = text.charAt(i) == '\n';
-            if (!newline && x > 0 && x + width > available) { y += lineHeight; x = 0; lineHeight = fm.getHeight(); }
-            lineHeight = Math.max(lineHeight, height);
-            Rectangle bounds = new Rectangle(in.left + x, y, newline ? 1 : Math.max(1, width), lineHeight);
-            for (int pos = i; pos < next; pos++) layout.positions[pos] = bounds;
-            if (child != null) {
-                embedded.add(child);
-                if (child.getParent() != this) add(child);
-                child.setBounds(bounds.x, bounds.y, width, height);
-            }
-            if (graphics != null && !newline) {
-                if (getCaret().isSelectionVisible() && i >= getSelectionStart() && i < getSelectionEnd()) {
-                    graphics.setColor(getSelectionColor()); graphics.fillRect(bounds.x, bounds.y, width, lineHeight);
-                }
-                if (icon != null) icon.paintIcon(this, graphics, bounds.x, bounds.y);
-                else if (child == null) {
-                    graphics.setFont(font);
-                    Object color = attrs.getAttribute(StyleConstants.Foreground);
-                    graphics.setColor(color instanceof Color ? (Color) color : getForeground());
-                    graphics.drawString(glyph, bounds.x, bounds.y + fm.getAscent());
-                }
-            }
-            if (newline) { layout.width = Math.max(layout.width, x); y += lineHeight; x = 0; lineHeight = fm.getHeight(); }
-            else x += width;
-            layout.width = Math.max(layout.width, x);
-            i = next;
+
+    /**
+     * Associates the editor with a text document.  This
+     * must be a <code>StyledDocument</code>.
+     *
+     * @param doc  the document to display/edit
+     * @exception IllegalArgumentException  if <code>doc</code> can't
+     *   be narrowed to a <code>StyledDocument</code> which is the
+     *   required type of model for this text component
+     */
+    public void setDocument(Document doc) {
+        if (doc instanceof StyledDocument) {
+            super.setDocument(doc);
+        } else {
+            throw new IllegalArgumentException("Model must be StyledDocument");
         }
-        for (Component child : embeddedComponents) if (!embedded.contains(child) && child.getParent() == this) remove(child);
-        embeddedComponents = embedded;
-        layout.positions[text.length()] = new Rectangle(in.left + x, y, 1, lineHeight);
-        layout.width += in.left + in.right;
-        layout.height = y + lineHeight + in.bottom;
-        return layout;
     }
-    @Override public Rectangle modelToView(int offset) throws BadLocationException {
-        if (!(getDocument() instanceof StyledDocument) || getDocument() instanceof javax.swing.text.html.HTMLDocument) return super.modelToView(offset);
-        if (offset < 0 || offset > getDocument().getLength()) throw new BadLocationException("offset", offset);
-        Rectangle bounds = new Rectangle(layoutStyled(null).positions[offset]);
-        bounds.width = 1;
-        return bounds;
+
+    /**
+     * Associates the editor with a text document.
+     * The currently registered factory is used to build a view for
+     * the document, which gets displayed by the editor.
+     *
+     * @param doc  the document to display/edit
+     */
+    public void setStyledDocument(StyledDocument doc) {
+        super.setDocument(doc);
     }
-    @Override public int viewToModel(Point point) {
-        if (!(getDocument() instanceof StyledDocument) || getDocument() instanceof javax.swing.text.html.HTMLDocument) return super.viewToModel(point);
-        Layout layout = layoutStyled(null);
-        int best = 0; double distance = Double.MAX_VALUE;
-        for (int i = 0; i < layout.positions.length; i++) {
-            Rectangle r = layout.positions[i];
-            double dy = point.y < r.y ? r.y - point.y : point.y >= r.y + r.height ? point.y - r.y - r.height + 1 : 0;
-            double score = dy * (getWidth() + 1.0) + Math.abs(point.x - r.x);
-            if (score < distance) { distance = score; best = i; }
+
+    /**
+     * Fetches the model associated with the editor.
+     *
+     * @return the model
+     */
+    public StyledDocument getStyledDocument() {
+        return (StyledDocument) getDocument();
+    }
+
+    /**
+     * Replaces the currently selected content with new content
+     * represented by the given string.  If there is no selection
+     * this amounts to an insert of the given text.  If there
+     * is no replacement text this amounts to a removal of the
+     * current selection.  The replacement text will have the
+     * attributes currently defined for input at the point of
+     * insertion.  If the document is not editable, beep and return.
+     *
+     * @param content  the content to replace the selection with
+     */
+    @Override
+    public void replaceSelection(String content) {
+        replaceSelection(content, true);
+    }
+
+    private void replaceSelection(String content, boolean checkEditable) {
+        if (checkEditable && !isEditable()) {
+            UIManager.getLookAndFeel().provideErrorFeedback(JTextPane.this);
+            return;
         }
-        return best;
+        Document doc = getStyledDocument();
+        if (doc != null) {
+            try {
+                Caret caret = getCaret();
+                boolean composedTextSaved = saveComposedText(caret.getDot());
+                int p0 = Math.min(caret.getDot(), caret.getMark());
+                int p1 = Math.max(caret.getDot(), caret.getMark());
+                AttributeSet attr = getInputAttributes().copyAttributes();
+                if (doc instanceof AbstractDocument) {
+                    ((AbstractDocument)doc).replace(p0, p1 - p0, content,attr);
+                }
+                else {
+                    if (p0 != p1) {
+                        doc.remove(p0, p1 - p0);
+                    }
+                    if (content != null && content.length() > 0) {
+                        doc.insertString(p0, content, attr);
+                    }
+                }
+                if (composedTextSaved) {
+                    restoreComposedText();
+                }
+            } catch (BadLocationException e) {
+                UIManager.getLookAndFeel().provideErrorFeedback(JTextPane.this);
+            }
+        }
     }
-    @Override public Dimension getPreferredSize() {
-        if (isPreferredSizeSet() || !(getDocument() instanceof StyledDocument) || getDocument() instanceof javax.swing.text.html.HTMLDocument) return super.getPreferredSize();
-        Layout layout = layoutStyled(null);
-        return new Dimension(layout.width, layout.height);
+
+    /**
+     * Inserts a component into the document as a replacement
+     * for the currently selected content.  If there is no
+     * selection the component is effectively inserted at the
+     * current position of the caret.  This is represented in
+     * the associated document as an attribute of one character
+     * of content.
+     * <p>
+     * The component given is the actual component used by the
+     * JTextPane.  Since components cannot be a child of more than
+     * one container, this method should not be used in situations
+     * where the model is shared by text components.
+     * <p>
+     * The component is placed relative to the text baseline
+     * according to the value returned by
+     * <code>Component.getAlignmentY</code>.  For Swing components
+     * this value can be conveniently set using the method
+     * <code>JComponent.setAlignmentY</code>.  For example, setting
+     * a value of <code>0.75</code> will cause 75 percent of the
+     * component to be above the baseline, and 25 percent of the
+     * component to be below the baseline.
+     *
+     * @param c    the component to insert
+     */
+    public void insertComponent(Component c) {
+        MutableAttributeSet inputAttributes = getInputAttributes();
+        inputAttributes.removeAttributes(inputAttributes);
+        StyleConstants.setComponent(inputAttributes, c);
+        replaceSelection(" ", false);
+        inputAttributes.removeAttributes(inputAttributes);
     }
-    @Override protected void paintComponent(Graphics graphics) {
-        if (!(getDocument() instanceof StyledDocument) || getDocument() instanceof javax.swing.text.html.HTMLDocument) { super.paintComponent(graphics); return; }
-        Graphics copy = graphics.create();
-        try {
-            if (isOpaque()) { copy.setColor(getBackground()); copy.fillRect(0, 0, getWidth(), getHeight()); }
-            if (getHighlighter() != null) getHighlighter().paint(copy);
-            layoutStyled(copy);
-            getCaret().paint(copy);
-        } finally { copy.dispose(); }
+
+    /**
+     * Inserts an icon into the document as a replacement
+     * for the currently selected content.  If there is no
+     * selection the icon is effectively inserted at the
+     * current position of the caret.  This is represented in
+     * the associated document as an attribute of one character
+     * of content.
+     *
+     * @param g    the icon to insert
+     * @see Icon
+     */
+    public void insertIcon(Icon g) {
+        MutableAttributeSet inputAttributes = getInputAttributes();
+        inputAttributes.removeAttributes(inputAttributes);
+        StyleConstants.setIcon(inputAttributes, g);
+        replaceSelection(" ", false);
+        inputAttributes.removeAttributes(inputAttributes);
     }
+
+    /**
+     * Adds a new style into the logical style hierarchy.  Style attributes
+     * resolve from bottom up so an attribute specified in a child
+     * will override an attribute specified in the parent.
+     *
+     * @param nm   the name of the style (must be unique within the
+     *   collection of named styles).  The name may be <code>null</code>
+     *   if the style is unnamed, but the caller is responsible
+     *   for managing the reference returned as an unnamed style can't
+     *   be fetched by name.  An unnamed style may be useful for things
+     *   like character attribute overrides such as found in a style
+     *   run.
+     * @param parent the parent style.  This may be <code>null</code>
+     *   if unspecified
+     *   attributes need not be resolved in some other style.
+     * @return the new <code>Style</code>
+     */
+    public Style addStyle(String nm, Style parent) {
+        StyledDocument doc = getStyledDocument();
+        return doc.addStyle(nm, parent);
+    }
+
+    /**
+     * Removes a named non-<code>null</code> style previously added to
+     * the document.
+     *
+     * @param nm  the name of the style to remove
+     */
+    public void removeStyle(String nm) {
+        StyledDocument doc = getStyledDocument();
+        doc.removeStyle(nm);
+    }
+
+    /**
+     * Fetches a named non-<code>null</code> style previously added.
+     *
+     * @param nm  the name of the style
+     * @return the <code>Style</code>
+     */
+    public Style getStyle(String nm) {
+        StyledDocument doc = getStyledDocument();
+        return doc.getStyle(nm);
+    }
+
+    /**
+     * Sets the logical style to use for the paragraph at the
+     * current caret position.  If attributes aren't explicitly set
+     * for character and paragraph attributes they will resolve
+     * through the logical style assigned to the paragraph, which
+     * in term may resolve through some hierarchy completely
+     * independent of the element hierarchy in the document.
+     *
+     * @param s  the logical style to assign to the paragraph,
+     *          or <code>null</code> for no style
+     */
+    public void setLogicalStyle(Style s) {
+        StyledDocument doc = getStyledDocument();
+        doc.setLogicalStyle(getCaretPosition(), s);
+    }
+
+    /**
+     * Fetches the logical style assigned to the paragraph represented
+     * by the current position of the caret, or <code>null</code>.
+     *
+     * @return the <code>Style</code>
+     */
+    public Style getLogicalStyle() {
+        StyledDocument doc = getStyledDocument();
+        return doc.getLogicalStyle(getCaretPosition());
+    }
+
+    /**
+     * Fetches the character attributes in effect at the
+     * current location of the caret, or <code>null</code>.
+     *
+     * @return the attributes, or <code>null</code>
+     */
+    public AttributeSet getCharacterAttributes() {
+        StyledDocument doc = getStyledDocument();
+        Element run = doc.getCharacterElement(getCaretPosition());
+        if (run != null) {
+            return run.getAttributes();
+        }
+        return null;
+    }
+
+    /**
+     * Applies the given attributes to character
+     * content.  If there is a selection, the attributes
+     * are applied to the selection range.  If there
+     * is no selection, the attributes are applied to
+     * the input attribute set which defines the attributes
+     * for any new text that gets inserted.
+     *
+     * @param attr the attributes
+     * @param replace if true, then replace the existing attributes first
+     */
+    public void setCharacterAttributes(AttributeSet attr, boolean replace) {
+        int p0 = getSelectionStart();
+        int p1 = getSelectionEnd();
+        if (p0 != p1) {
+            StyledDocument doc = getStyledDocument();
+            doc.setCharacterAttributes(p0, p1 - p0, attr, replace);
+        } else {
+            MutableAttributeSet inputAttributes = getInputAttributes();
+            if (replace) {
+                inputAttributes.removeAttributes(inputAttributes);
+            }
+            inputAttributes.addAttributes(attr);
+        }
+    }
+
+    /**
+     * Fetches the current paragraph attributes in effect
+     * at the location of the caret, or <code>null</code> if none.
+     *
+     * @return the attributes
+     */
+    public AttributeSet getParagraphAttributes() {
+        StyledDocument doc = getStyledDocument();
+        Element paragraph = doc.getParagraphElement(getCaretPosition());
+        if (paragraph != null) {
+            return paragraph.getAttributes();
+        }
+        return null;
+    }
+
+    /**
+     * Applies the given attributes to paragraphs.  If
+     * there is a selection, the attributes are applied
+     * to the paragraphs that intersect the selection.
+     * If there is no selection, the attributes are applied
+     * to the paragraph at the current caret position.
+     *
+     * @param attr the non-<code>null</code> attributes
+     * @param replace if true, replace the existing attributes first
+     */
+    public void setParagraphAttributes(AttributeSet attr, boolean replace) {
+        int p0 = getSelectionStart();
+        int p1 = getSelectionEnd();
+        StyledDocument doc = getStyledDocument();
+        doc.setParagraphAttributes(p0, p1 - p0, attr, replace);
+    }
+
+    /**
+     * Gets the input attributes for the pane.
+     *
+     * @return the attributes
+     */
+    public MutableAttributeSet getInputAttributes() {
+        return getStyledEditorKit().getInputAttributes();
+    }
+
+    /**
+     * Gets the editor kit.
+     *
+     * @return the editor kit
+     */
+    protected final StyledEditorKit getStyledEditorKit() {
+        return (StyledEditorKit) getEditorKit();
+    }
+
+    /**
+     * @see #getUIClassID
+     * @see #readObject
+     */
+    private static final String uiClassID = "TextPaneUI";
+
+
+    /**
+     * See <code>readObject</code> and <code>writeObject</code> in
+     * <code>JComponent</code> for more
+     * information about serialization in Swing.
+     *
+     * @param s the output stream
+     */
+    private void writeObject(ObjectOutputStream s) throws IOException {
+        s.defaultWriteObject();
+        if (getUIClassID().equals(uiClassID)) {
+            byte count = JComponent.getWriteObjCounter(this);
+            JComponent.setWriteObjCounter(this, --count);
+            if (count == 0 && ui != null) {
+                ui.installUI(this);
+            }
+        }
+    }
+
+
+    // --- JEditorPane ------------------------------------
+
+    /**
+     * Creates the <code>EditorKit</code> to use by default.  This
+     * is implemented to return <code>javax.swing.text.StyledEditorKit</code>.
+     *
+     * @return the editor kit
+     */
+    protected EditorKit createDefaultEditorKit() {
+        return new StyledEditorKit();
+    }
+
+    /**
+     * Sets the currently installed kit for handling
+     * content.  This is the bound property that
+     * establishes the content type of the editor.
+     *
+     * @param kit the desired editor behavior
+     * @exception IllegalArgumentException if kit is not a
+     *          <code>StyledEditorKit</code>
+     */
+    public final void setEditorKit(EditorKit kit) {
+        if (kit instanceof StyledEditorKit) {
+            super.setEditorKit(kit);
+        } else {
+            throw new IllegalArgumentException("Must be StyledEditorKit");
+        }
+    }
+
+    /**
+     * Returns a string representation of this <code>JTextPane</code>.
+     * This method
+     * is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
+     *
+     * @return  a string representation of this <code>JTextPane</code>
+     */
+    protected String paramString() {
+        return super.paramString();
+    }
+
 }

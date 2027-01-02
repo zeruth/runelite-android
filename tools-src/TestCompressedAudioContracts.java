@@ -156,7 +156,7 @@ public final class TestCompressedAudioContracts {
     }
 
     static void decoding(byte[] mp3, byte[] vorbis) throws Exception {
-        CompressedAudio.setDecoder(null);
+        CompressedAudio.setDecoder(CompressedAudio.NONE);
         AudioFormat mp3Format = READER.getAudioFileFormat(new ByteArrayInputStream(mp3)).getFormat();
         check(CODEC.getTargetEncodings(mp3Format).length == 0, "nothing is offered without a platform decoder");
 

@@ -22,43 +22,37 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package javax.swing.plaf.basic;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.FontMetrics;
-import java.awt.Graphics;
-import java.awt.Insets;
+import sun.swing.SwingUtilities2;
+import java.awt.*;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.regex.Pattern;
-import javax.swing.JComponent;
-import javax.swing.JToolTip;
-import javax.swing.LookAndFeel;
-import javax.swing.plaf.ColorUIResource;
-import javax.swing.plaf.ComponentUI;
+
+import javax.swing.*;
+import javax.swing.BorderFactory;
+import javax.swing.border.Border;
 import javax.swing.plaf.ToolTipUI;
+import javax.swing.plaf.ComponentUI;
+import javax.swing.plaf.UIResource;
+import javax.swing.text.View;
+
 
 /**
  * Standard tool tip L&amp;F.
- *
  * <p>
- * Ported from OpenJDK 8u. The shadow has no {@code BasicHTML} view tree, so
- * an {@code <html>} tip is laid out as plain lines: tags are dropped and
- * {@code <br>}, {@code <p>}, {@code <div>} and {@code <li>} start a new line.
- * Without look and feel defaults the tip uses the JDK's Basic colours.
  *
  * @author Dave Moore
  */
 public class BasicToolTipUI extends ToolTipUI
 {
     static BasicToolTipUI sharedInstance = new BasicToolTipUI();
-
-    private static final Pattern LINE_BREAK = Pattern.compile("(?i)<\\s*(br|p|div|li)\\b[^>]*>");
-    private static final Pattern TAG = Pattern.compile("<[^>]*>");
+    /**
+     * Global <code>PropertyChangeListener</code> that
+     * <code>createPropertyChangeListener</code> returns.
+     */
+    private static PropertyChangeListener sharedPropertyChangedListener;
 
     private PropertyChangeListener propertyChangeListener;
 
@@ -87,13 +81,6 @@ public class BasicToolTipUI extends ToolTipUI
         LookAndFeel.installColorsAndFont(c, "ToolTip.background",
                                          "ToolTip.foreground",
                                          "ToolTip.font");
-        // The JDK's BasicLookAndFeel always supplies these; a bare shadow may not.
-        if (c.getBackground() == null) {
-            c.setBackground(new ColorUIResource(255, 255, 225));
-        }
-        if (c.getForeground() == null) {
-            c.setForeground(new ColorUIResource(Color.BLACK));
-        }
         LookAndFeel.installProperty(c, "opaque", Boolean.TRUE);
         componentChanged(c);
     }
@@ -105,11 +92,13 @@ public class BasicToolTipUI extends ToolTipUI
     /* Unfortunately this has to remain private until we can make API additions.
      */
     private void installComponents(JComponent c){
+        BasicHTML.updateRenderer(c, ((JToolTip)c).getTipText());
     }
 
     /* Unfortunately this has to remain private until we can make API additions.
      */
     private void uninstallComponents(JComponent c){
+        BasicHTML.updateRenderer(c, "");
     }
 
     protected void installListeners(JComponent c) {
@@ -133,49 +122,75 @@ public class BasicToolTipUI extends ToolTipUI
         return sharedPropertyChangedListener;
     }
 
-    private static PropertyChangeListener sharedPropertyChangedListener;
-
     public void paint(Graphics g, JComponent c) {
-        Font font = font(c);
-        FontMetrics metrics = c.getFontMetrics(font);
+        Font font = c.getFont();
+        FontMetrics metrics = SwingUtilities2.getFontMetrics(c, g, font);
         Dimension size = c.getSize();
 
         g.setColor(c.getForeground());
-        g.setFont(font);
+        // fix for bug 4153892
+        String tipText = ((JToolTip)c).getTipText();
+        if (tipText == null) {
+            tipText = "";
+        }
+
         Insets insets = c.getInsets();
-        int x = insets.left + 3;
-        int y = insets.top + metrics.getAscent();
-        for (String line : lines(((JToolTip)c).getTipText())) {
-            g.drawString(line, x, y);
-            y += metrics.getHeight();
+        Rectangle paintTextR = new Rectangle(
+            insets.left + 3,
+            insets.top,
+            size.width - (insets.left + insets.right) - 6,
+            size.height - (insets.top + insets.bottom));
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            v.paint(g, paintTextR);
+        } else {
+            g.setFont(font);
+            SwingUtilities2.drawString(c, g, tipText, paintTextR.x,
+                                  paintTextR.y + metrics.getAscent());
         }
     }
 
     public Dimension getPreferredSize(JComponent c) {
-        Font font = font(c);
+        Font font = c.getFont();
         FontMetrics fm = c.getFontMetrics(font);
         Insets insets = c.getInsets();
 
         Dimension prefSize = new Dimension(insets.left+insets.right,
                                            insets.top+insets.bottom);
-        List<String> lines = lines(((JToolTip)c).getTipText());
-        if (!lines.isEmpty()) {
-            int width = 0;
-            for (String line : lines) {
-                width = Math.max(width, fm.stringWidth(line));
+        String text = ((JToolTip)c).getTipText();
+
+        if ((text == null) || text.equals("")) {
+            text = "";
+        }
+        else {
+            View v = (c != null) ? (View) c.getClientProperty("html") : null;
+            if (v != null) {
+                prefSize.width += (int) v.getPreferredSpan(View.X_AXIS) + 6;
+                prefSize.height += (int) v.getPreferredSpan(View.Y_AXIS);
+            } else {
+                prefSize.width += SwingUtilities2.stringWidth(c,fm,text) + 6;
+                prefSize.height += fm.getHeight();
             }
-            prefSize.width += width + 6;
-            prefSize.height += fm.getHeight() * lines.size();
         }
         return prefSize;
     }
 
     public Dimension getMinimumSize(JComponent c) {
-        return getPreferredSize(c);
+        Dimension d = getPreferredSize(c);
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            d.width -= v.getPreferredSpan(View.X_AXIS) - v.getMinimumSpan(View.X_AXIS);
+        }
+        return d;
     }
 
     public Dimension getMaximumSize(JComponent c) {
-        return getPreferredSize(c);
+        Dimension d = getPreferredSize(c);
+        View v = (View) c.getClientProperty(BasicHTML.propertyKey);
+        if (v != null) {
+            d.width += v.getMaximumSpan(View.X_AXIS) - v.getPreferredSpan(View.X_AXIS);
+        }
+        return d;
     }
 
     /**
@@ -191,13 +206,13 @@ public class BasicToolTipUI extends ToolTipUI
         if (comp != null && !(comp.isEnabled())) {
             // For better backward compatibility, only install inactive
             // properties if they are defined.
-            if (javax.swing.UIManager.getBorder("ToolTip.borderInactive") != null) {
+            if (UIManager.getBorder("ToolTip.borderInactive") != null) {
                 LookAndFeel.installBorder(c, "ToolTip.borderInactive");
             }
             else {
                 LookAndFeel.installBorder(c, "ToolTip.border");
             }
-            if (javax.swing.UIManager.getColor("ToolTip.backgroundInactive") != null) {
+            if (UIManager.getColor("ToolTip.backgroundInactive") != null) {
                 LookAndFeel.installColors(c,"ToolTip.backgroundInactive",
                                           "ToolTip.foregroundInactive");
             }
@@ -212,33 +227,6 @@ public class BasicToolTipUI extends ToolTipUI
         }
     }
 
-    private static Font font(JComponent c) {
-        Font font = c.getFont();
-        return font != null ? font : new Font(Font.DIALOG, Font.PLAIN, 12);
-    }
-
-    /** The tip's text lines, empty when there is nothing to show. */
-    static List<String> lines(String text) {
-        List<String> lines = new ArrayList<String>();
-        if (text == null || text.isEmpty()) {
-            return lines;
-        }
-        if (text.regionMatches(true, 0, "<html", 0, 5)) {
-            String broken = LINE_BREAK.matcher(text).replaceAll("\n");
-            String plain = TAG.matcher(broken).replaceAll("")
-                    .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
-                    .replace("&quot;", "\"").replace("&amp;", "&");
-            for (String line : plain.split("\n")) {
-                String trimmed = line.trim();
-                if (!trimmed.isEmpty()) {
-                    lines.add(trimmed);
-                }
-            }
-        } else {
-            lines.add(text);
-        }
-        return lines;
-    }
 
     private static class PropertyChangeHandler implements
                                  PropertyChangeListener {
@@ -246,9 +234,12 @@ public class BasicToolTipUI extends ToolTipUI
             String name = e.getPropertyName();
             if (name.equals("tiptext") || "font".equals(name) ||
                 "foreground".equals(name)) {
+                // remove the old html view client property if one
+                // existed, and install a new one if the text installed
+                // into the JLabel is html source.
                 JToolTip tip = ((JToolTip) e.getSource());
-                tip.revalidate();
-                tip.repaint();
+                String text = tip.getTipText();
+                BasicHTML.updateRenderer(tip, text);
             }
             else if ("component".equals(name)) {
                 JToolTip tip = ((JToolTip) e.getSource());

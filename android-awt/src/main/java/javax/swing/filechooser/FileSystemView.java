@@ -372,6 +372,113 @@ public abstract class FileSystemView {
         return new FileSystemRoot(f);
     }
 
+    // JDK 9+ (9, 12 for getChooserShortcutPanelFiles): jdk17u src/java.desktop/share/classes/javax/swing/filechooser/FileSystemView.java,
+    // over java.io.File: there is no ShellFolder here, so the generic ShellFolderManager's answers.
+   /**
+    * Returns an icon for a file, directory, or folder as it would be displayed
+    * in a system file browser for the requested size.
+    * <p>
+    * Example: <pre>
+    *     FileSystemView fsv = FileSystemView.getFileSystemView();
+    *     Icon icon = fsv.getSystemIcon(new File("application.exe"), 64, 64);
+    *     JLabel label = new JLabel(icon);
+    * </pre>
+    *
+    * @implSpec The available icons may be platform specific and so the
+    * available sizes determined by the platform. Therefore an exact match
+    * for the requested size may not be possible.
+    *
+    * The icon returned may be a multi-resolution icon image,
+    * which allows better support for High DPI environments
+    * with different scaling factors.
+    *
+    * @param f a {@code File} object for which the icon will be retrieved
+    * @param width width of the icon in user coordinate system.
+    * @param height height of the icon in user coordinate system.
+    * @return an icon as it would be displayed by a native file chooser
+    * or null for a non-existent or inaccessible file.
+    * @throws IllegalArgumentException if an invalid parameter such
+    * as a negative size or a null file reference is passed.
+    * @see JFileChooser#getIcon
+    * @see AbstractMultiResolutionImage
+    * @see FileSystemView#getSystemIcon(File)
+    * @since 17
+    */
+    public Icon getSystemIcon(File f, int width, int height) {
+        if (height < 1 || width < 1) {
+            throw new IllegalArgumentException("Icon size can not be below 1");
+        }
+        if (f == null) {
+            throw new IllegalArgumentException("The file reference should not be null");
+        }
+        return f.exists() ? getSystemIcon(f) : null;
+    }
+
+    /**
+     * Returns an array of files representing the values which will be shown
+     * in the file chooser selector.
+     *
+     * @return an array of {@code File} objects. The array returned may be
+     * possibly empty if there are no appropriate permissions.
+     * @since 9
+     */
+    public File[] getChooserComboBoxFiles() {
+        return getRoots();
+    }
+
+    /**
+     * Returns an array of files representing the values to show by default in
+     * the file chooser shortcuts panel.
+     *
+     * @return an array of {@code File} objects. The array returned may be
+     * possibly empty if there are no appropriate permissions.
+     * @since 12
+     */
+    public final File[] getChooserShortcutPanelFiles() {
+        File home = new File(System.getProperty("user.home", "/"));
+        return home.exists() ? new File[] {home} : new File[0];
+    }
+
+    /**
+     * Returns whether the specified file denotes a shell interpreted link which
+     * can be obtained by the {@link #getLinkLocation(File)}.
+     *
+     * @param file a file
+     * @return whether this is a link
+     * @throws NullPointerException if {@code file} equals {@code null}
+     * @throws SecurityException if the caller does not have necessary
+     *                           permissions
+     * @see #getLinkLocation(File)
+     * @since 9
+     */
+    public boolean isLink(File file) {
+        if (file == null) {
+            throw new NullPointerException("file is null");
+        }
+        return false; // a shell link (.lnk), not a symbolic one
+    }
+
+    /**
+     * Returns the regular file referenced by the specified link file if
+     * the specified file is a shell interpreted link.
+     * Returns {@code null} if the specified file is not
+     * a shell interpreted link.
+     *
+     * @param file a file
+     * @return the linked file or {@code null}.
+     * @throws FileNotFoundException if the linked file does not exist
+     * @throws NullPointerException if {@code file} equals {@code null}
+     * @throws SecurityException if the caller does not have necessary
+     *                           permissions
+     * @since 9
+     */
+    public File getLinkLocation(File file) throws java.io.FileNotFoundException {
+        if (file == null) {
+            throw new NullPointerException("file is null");
+        }
+        return null;
+    }
+
     @SuppressWarnings("serial") // Same-version serialization only
     static class FileSystemRoot extends File {
         public FileSystemRoot(File f) {

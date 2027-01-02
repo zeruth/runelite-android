@@ -1,34 +1,54 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 package javax.swing;
+
+import java.text.BreakIterator;
+
+import javax.swing.text.StyledDocument;
+import javax.swing.text.Element;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.View;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.Position;
+import javax.swing.text.Document;
+import javax.accessibility.AccessibleRelationSet;
+import javax.accessibility.Accessible;
+import javax.accessibility.AccessibleRelation;
+import javax.accessibility.AccessibleText;
+import javax.accessibility.AccessibleContext;
+import javax.accessibility.AccessibleRole;
+import javax.accessibility.AccessibleKeyBinding;
+import javax.accessibility.AccessibleIcon;
+import javax.accessibility.AccessibleExtendedComponent;
+import java.awt.geom.Rectangle2D;
+import java.awt.Rectangle;
+import java.awt.Shape;
+import java.awt.Insets;
+import java.awt.Point;
+import java.awt.Component;
+import java.awt.Image;
 
 public class JLabel extends JComponent implements SwingConstants, javax.accessibility.Accessible {
     private static final String uiClassID = "LabelUI";
@@ -42,12 +62,34 @@ public class JLabel extends JComponent implements SwingConstants, javax.accessib
         return accessibleContext;
     }
 
-    /** Accessibility support for labels: role LABEL, named by the label text. */
-    protected class AccessibleJLabel extends AccessibleJComponent {
+    /**
+     * The class used to obtain the accessible role for this object.
+     * <p>
+     * <strong>Warning:</strong>
+     * Serialized objects of this class will not be compatible with
+     * future Swing releases. The current serialization support is
+     * appropriate for short term storage or RMI between applications running
+     * the same version of Swing.  As of 1.4, support for long term storage
+     * of all JavaBeans&trade;
+     * has been added to the <code>java.beans</code> package.
+     * Please see {@link java.beans.XMLEncoder}.
+     */
+    @SuppressWarnings("serial")
+    protected class AccessibleJLabel extends AccessibleJComponent
+        implements AccessibleText, AccessibleExtendedComponent {
+
+        /**
+         * Get the accessible name of this object.
+         *
+         * @return the localized name of the object -- can be null if this
+         * object does not have a name
+         * @see AccessibleContext#setAccessibleName
+         */
         public String getAccessibleName() {
             String name = accessibleName;
+
             if (name == null) {
-                name = (String) getClientProperty(javax.accessibility.AccessibleContext.ACCESSIBLE_NAME_PROPERTY);
+                name = (String)getClientProperty(AccessibleContext.ACCESSIBLE_NAME_PROPERTY);
             }
             if (name == null) {
                 name = JLabel.this.getText();
@@ -58,9 +100,544 @@ public class JLabel extends JComponent implements SwingConstants, javax.accessib
             return name;
         }
 
-        public javax.accessibility.AccessibleRole getAccessibleRole() {
-            return javax.accessibility.AccessibleRole.LABEL;
+        /**
+         * Get the role of this object.
+         *
+         * @return an instance of AccessibleRole describing the role of the
+         * object
+         * @see AccessibleRole
+         */
+        public AccessibleRole getAccessibleRole() {
+            return AccessibleRole.LABEL;
         }
+
+        /**
+         * Get the AccessibleIcons associated with this object if one
+         * or more exist.  Otherwise return null.
+         * @since 1.3
+         */
+        public AccessibleIcon [] getAccessibleIcon() {
+            Icon icon = getIcon();
+            if (icon instanceof Accessible) {
+                AccessibleContext ac =
+                ((Accessible)icon).getAccessibleContext();
+                if (ac != null && ac instanceof AccessibleIcon) {
+                    return new AccessibleIcon[] { (AccessibleIcon)ac };
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Get the AccessibleRelationSet associated with this object if one
+         * exists.  Otherwise return null.
+         * @see AccessibleRelation
+         * @since 1.3
+         */
+        public AccessibleRelationSet getAccessibleRelationSet() {
+            // Check where the AccessibleContext's relation
+            // set already contains a LABEL_FOR relation.
+            AccessibleRelationSet relationSet
+                = super.getAccessibleRelationSet();
+
+            if (!relationSet.contains(AccessibleRelation.LABEL_FOR)) {
+                Component c = JLabel.this.getLabelFor();
+                if (c != null) {
+                    AccessibleRelation relation
+                        = new AccessibleRelation(AccessibleRelation.LABEL_FOR);
+                    relation.setTarget(c);
+                    relationSet.add(relation);
+                }
+            }
+            return relationSet;
+        }
+
+
+        /* AccessibleText ---------- */
+
+        public AccessibleText getAccessibleText() {
+            View view = (View)JLabel.this.getClientProperty("html");
+            if (view != null) {
+                return this;
+            } else {
+                return null;
+            }
+        }
+
+        /**
+         * Given a point in local coordinates, return the zero-based index
+         * of the character under that Point.  If the point is invalid,
+         * this method returns -1.
+         *
+         * @param p the Point in local coordinates
+         * @return the zero-based index of the character under Point p; if
+         * Point is invalid returns -1.
+         * @since 1.3
+         */
+        public int getIndexAtPoint(Point p) {
+            View view = (View) JLabel.this.getClientProperty("html");
+            if (view != null) {
+                Rectangle r = getTextRectangle();
+                if (r == null) {
+                    return -1;
+                }
+                Rectangle2D.Float shape =
+                    new Rectangle2D.Float(r.x, r.y, r.width, r.height);
+                Position.Bias bias[] = new Position.Bias[1];
+                return view.viewToModel(p.x, p.y, shape, bias);
+            } else {
+                return -1;
+            }
+        }
+
+        /**
+         * Returns the bounding box of the character at the given
+         * index in the string.  The bounds are returned in local
+         * coordinates. If the index is invalid, <code>null</code> is returned.
+         *
+         * @param i the index into the String
+         * @return the screen coordinates of the character's bounding box.
+         * If the index is invalid, <code>null</code> is returned.
+         * @since 1.3
+         */
+        public Rectangle getCharacterBounds(int i) {
+            View view = (View) JLabel.this.getClientProperty("html");
+            if (view != null) {
+                Rectangle r = getTextRectangle();
+        if (r == null) {
+            return null;
+        }
+                Rectangle2D.Float shape =
+                    new Rectangle2D.Float(r.x, r.y, r.width, r.height);
+                try {
+                    Shape charShape =
+                        view.modelToView(i, shape, Position.Bias.Forward);
+                    return charShape.getBounds();
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            } else {
+                return null;
+            }
+        }
+
+        /**
+         * Return the number of characters (valid indicies)
+         *
+         * @return the number of characters
+         * @since 1.3
+         */
+        public int getCharCount() {
+            View view = (View) JLabel.this.getClientProperty("html");
+            if (view != null) {
+                Document d = view.getDocument();
+                if (d instanceof StyledDocument) {
+                    StyledDocument doc = (StyledDocument)d;
+                    return doc.getLength();
+                }
+            }
+            return accessibleContext.getAccessibleName().length();
+        }
+
+        /**
+         * Return the zero-based offset of the caret.
+         *
+         * Note: That to the right of the caret will have the same index
+         * value as the offset (the caret is between two characters).
+         * @return the zero-based offset of the caret.
+         * @since 1.3
+         */
+        public int getCaretPosition() {
+            // There is no caret.
+            return -1;
+        }
+
+        /**
+         * Returns the String at a given index.
+         *
+         * @param part the AccessibleText.CHARACTER, AccessibleText.WORD,
+         * or AccessibleText.SENTENCE to retrieve
+         * @param index an index within the text &gt;= 0
+         * @return the letter, word, or sentence,
+         *   null for an invalid index or part
+         * @since 1.3
+         */
+        public String getAtIndex(int part, int index) {
+            if (index < 0 || index >= getCharCount()) {
+                return null;
+            }
+            switch (part) {
+            case AccessibleText.CHARACTER:
+                try {
+                    return getText(index, 1);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            case AccessibleText.WORD:
+                try {
+                    String s = getText(0, getCharCount());
+                    BreakIterator words = BreakIterator.getWordInstance(getLocale());
+                    words.setText(s);
+                    int end = words.following(index);
+                    return s.substring(words.previous(), end);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            case AccessibleText.SENTENCE:
+                try {
+                    String s = getText(0, getCharCount());
+                    BreakIterator sentence =
+                        BreakIterator.getSentenceInstance(getLocale());
+                    sentence.setText(s);
+                    int end = sentence.following(index);
+                    return s.substring(sentence.previous(), end);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            default:
+                return null;
+            }
+        }
+
+        /**
+         * Returns the String after a given index.
+         *
+         * @param part the AccessibleText.CHARACTER, AccessibleText.WORD,
+         * or AccessibleText.SENTENCE to retrieve
+         * @param index an index within the text &gt;= 0
+         * @return the letter, word, or sentence, null for an invalid
+         *  index or part
+         * @since 1.3
+         */
+        public String getAfterIndex(int part, int index) {
+            if (index < 0 || index >= getCharCount()) {
+                return null;
+            }
+            switch (part) {
+            case AccessibleText.CHARACTER:
+                if (index+1 >= getCharCount()) {
+                   return null;
+                }
+                try {
+                    return getText(index+1, 1);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            case AccessibleText.WORD:
+                try {
+                    String s = getText(0, getCharCount());
+                    BreakIterator words = BreakIterator.getWordInstance(getLocale());
+                    words.setText(s);
+                    int start = words.following(index);
+                    if (start == BreakIterator.DONE || start >= s.length()) {
+                        return null;
+                    }
+                    int end = words.following(start);
+                    if (end == BreakIterator.DONE || end >= s.length()) {
+                        return null;
+                    }
+                    return s.substring(start, end);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            case AccessibleText.SENTENCE:
+                try {
+                    String s = getText(0, getCharCount());
+                    BreakIterator sentence =
+                        BreakIterator.getSentenceInstance(getLocale());
+                    sentence.setText(s);
+                    int start = sentence.following(index);
+                    if (start == BreakIterator.DONE || start > s.length()) {
+                        return null;
+                    }
+                    int end = sentence.following(start);
+                    if (end == BreakIterator.DONE || end > s.length()) {
+                        return null;
+                    }
+                    return s.substring(start, end);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            default:
+                return null;
+            }
+        }
+
+        /**
+         * Returns the String before a given index.
+         *
+         * @param part the AccessibleText.CHARACTER, AccessibleText.WORD,
+         *   or AccessibleText.SENTENCE to retrieve
+         * @param index an index within the text &gt;= 0
+         * @return the letter, word, or sentence, null for an invalid index
+         *  or part
+         * @since 1.3
+         */
+        public String getBeforeIndex(int part, int index) {
+            if (index < 0 || index > getCharCount()-1) {
+                return null;
+            }
+            switch (part) {
+            case AccessibleText.CHARACTER:
+                if (index == 0) {
+                    return null;
+                }
+                try {
+                    return getText(index-1, 1);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            case AccessibleText.WORD:
+                try {
+                    String s = getText(0, getCharCount());
+                    BreakIterator words = BreakIterator.getWordInstance(getLocale());
+                    words.setText(s);
+                    int end = words.following(index);
+                    end = words.previous();
+                    int start = words.previous();
+                    if (start == BreakIterator.DONE) {
+                        return null;
+                    }
+                    return s.substring(start, end);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            case AccessibleText.SENTENCE:
+                try {
+                    String s = getText(0, getCharCount());
+                    BreakIterator sentence =
+                        BreakIterator.getSentenceInstance(getLocale());
+                    sentence.setText(s);
+                    int end = sentence.following(index);
+                    end = sentence.previous();
+                    int start = sentence.previous();
+                    if (start == BreakIterator.DONE) {
+                        return null;
+                    }
+                    return s.substring(start, end);
+                } catch (BadLocationException e) {
+                    return null;
+                }
+            default:
+                return null;
+            }
+        }
+
+        /**
+         * Return the AttributeSet for a given character at a given index
+         *
+         * @param i the zero-based index into the text
+         * @return the AttributeSet of the character
+         * @since 1.3
+         */
+        public AttributeSet getCharacterAttribute(int i) {
+            View view = (View) JLabel.this.getClientProperty("html");
+            if (view != null) {
+                Document d = view.getDocument();
+                if (d instanceof StyledDocument) {
+                    StyledDocument doc = (StyledDocument)d;
+                    Element elem = doc.getCharacterElement(i);
+                    if (elem != null) {
+                        return elem.getAttributes();
+                    }
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Returns the start offset within the selected text.
+         * If there is no selection, but there is
+         * a caret, the start and end offsets will be the same.
+         *
+         * @return the index into the text of the start of the selection
+         * @since 1.3
+         */
+        public int getSelectionStart() {
+            // Text cannot be selected.
+            return -1;
+        }
+
+        /**
+         * Returns the end offset within the selected text.
+         * If there is no selection, but there is
+         * a caret, the start and end offsets will be the same.
+         *
+         * @return the index into the text of the end of the selection
+         * @since 1.3
+         */
+        public int getSelectionEnd() {
+            // Text cannot be selected.
+            return -1;
+        }
+
+        /**
+         * Returns the portion of the text that is selected.
+         *
+         * @return the String portion of the text that is selected
+         * @since 1.3
+         */
+        public String getSelectedText() {
+            // Text cannot be selected.
+            return null;
+        }
+
+        /*
+         * Returns the text substring starting at the specified
+         * offset with the specified length.
+         */
+        private String getText(int offset, int length)
+            throws BadLocationException {
+
+            View view = (View) JLabel.this.getClientProperty("html");
+            if (view != null) {
+                Document d = view.getDocument();
+                if (d instanceof StyledDocument) {
+                    StyledDocument doc = (StyledDocument)d;
+                    return doc.getText(offset, length);
+                }
+            }
+            return null;
+        }
+
+        /*
+         * Returns the bounding rectangle for the component text.
+         */
+        private Rectangle getTextRectangle() {
+
+            String text = JLabel.this.getText();
+            Icon icon = (JLabel.this.isEnabled()) ? JLabel.this.getIcon() : JLabel.this.getDisabledIcon();
+
+            if ((icon == null) && (text == null)) {
+                return null;
+            }
+
+            Rectangle paintIconR = new Rectangle();
+            Rectangle paintTextR = new Rectangle();
+            Rectangle paintViewR = new Rectangle();
+            Insets paintViewInsets = new Insets(0, 0, 0, 0);
+
+            paintViewInsets = JLabel.this.getInsets(paintViewInsets);
+            paintViewR.x = paintViewInsets.left;
+            paintViewR.y = paintViewInsets.top;
+            paintViewR.width = JLabel.this.getWidth() - (paintViewInsets.left + paintViewInsets.right);
+            paintViewR.height = JLabel.this.getHeight() - (paintViewInsets.top + paintViewInsets.bottom);
+
+            String clippedText = SwingUtilities.layoutCompoundLabel(
+                (JComponent)JLabel.this,
+                getFontMetrics(getFont()),
+                text,
+                icon,
+                JLabel.this.getVerticalAlignment(),
+                JLabel.this.getHorizontalAlignment(),
+                JLabel.this.getVerticalTextPosition(),
+                JLabel.this.getHorizontalTextPosition(),
+                paintViewR,
+                paintIconR,
+                paintTextR,
+                JLabel.this.getIconTextGap());
+
+            return paintTextR;
+        }
+
+        // ----- AccessibleExtendedComponent
+
+        /**
+         * Returns the AccessibleExtendedComponent
+         *
+         * @return the AccessibleExtendedComponent
+         */
+        AccessibleExtendedComponent getAccessibleExtendedComponent() {
+            return this;
+        }
+
+        /**
+         * Returns the tool tip text
+         *
+         * @return the tool tip text, if supported, of the object;
+         * otherwise, null
+         * @since 1.4
+         */
+        public String getToolTipText() {
+            return JLabel.this.getToolTipText();
+        }
+
+        /**
+         * Returns the titled border text
+         *
+         * @return the titled border text, if supported, of the object;
+         * otherwise, null
+         * @since 1.4
+         */
+        public String getTitledBorderText() {
+            return super.getTitledBorderText();
+        }
+
+        /**
+         * Returns key bindings associated with this object
+         *
+         * @return the key bindings, if supported, of the object;
+         * otherwise, null
+         * @see AccessibleKeyBinding
+         * @since 1.4
+         */
+        public AccessibleKeyBinding getAccessibleKeyBinding() {
+            int mnemonic = JLabel.this.getDisplayedMnemonic();
+            if (mnemonic == 0) {
+                return null;
+            }
+            return new LabelKeyBinding(mnemonic);
+        }
+
+        class LabelKeyBinding implements AccessibleKeyBinding {
+            int mnemonic;
+
+            LabelKeyBinding(int mnemonic) {
+                this.mnemonic = mnemonic;
+            }
+
+            /**
+             * Returns the number of key bindings for this object
+             *
+             * @return the zero-based number of key bindings for this object
+             */
+            public int getAccessibleKeyBindingCount() {
+                return 1;
+            }
+
+            /**
+             * Returns a key binding for this object.  The value returned is an
+             * java.lang.Object which must be cast to appropriate type depending
+             * on the underlying implementation of the key.  For example, if the
+             * Object returned is a javax.swing.KeyStroke, the user of this
+             * method should do the following:
+             * <nf><code>
+             * Component c = <get the component that has the key bindings>
+             * AccessibleContext ac = c.getAccessibleContext();
+             * AccessibleKeyBinding akb = ac.getAccessibleKeyBinding();
+             * for (int i = 0; i < akb.getAccessibleKeyBindingCount(); i++) {
+             *     Object o = akb.getAccessibleKeyBinding(i);
+             *     if (o instanceof javax.swing.KeyStroke) {
+             *         javax.swing.KeyStroke keyStroke = (javax.swing.KeyStroke)o;
+             *         <do something with the key binding>
+             *     }
+             * }
+             * </code></nf>
+             *
+             * @param i zero-based index of the key bindings
+             * @return a javax.lang.Object which specifies the key binding
+             * @exception IllegalArgumentException if the index is
+             * out of bounds
+             * @see #getAccessibleKeyBindingCount
+             */
+            public java.lang.Object getAccessibleKeyBinding(int i) {
+                if (i != 0) {
+                    throw new IllegalArgumentException();
+                }
+                return KeyStroke.getKeyStroke(mnemonic, 0);
+            }
+        }
+
     }
     private static final long serialVersionUID = 5496508283662221534L;
 
@@ -95,24 +672,40 @@ public class JLabel extends JComponent implements SwingConstants, javax.accessib
 
     public String getText() { return text; }
     public void setText(String text) {
-        this.text = text == null ? "" : text; cachedPref = null; invalidate();
+        String old = this.text;
+        this.text = text == null ? "" : text; cachedPref = null;
+        firePropertyChange("text", old, this.text);
         // 8u: setText re-derives the underline position from the mnemonic.
         if (displayedMnemonic != 0) {
             setDisplayedMnemonicIndex(findDisplayedMnemonicIndex(this.text, displayedMnemonic));
         }
+        if (!this.text.equals(old)) {
+            revalidate();
+            repaint();
+        }
     }
     public Icon getIcon() { return icon; }
     public void setIcon(Icon icon) {
+        Icon old = this.icon;
         // 8u: a derived (not explicitly set) disabled icon is dropped so it tracks the new icon.
-        if (icon != this.icon && !disabledIconSet) {
+        if (icon != old && !disabledIconSet) {
             disabledIcon = null;
         }
-        this.icon = icon; cachedPref = null; invalidate();
+        this.icon = icon;
+        cachedPref = null;
+        firePropertyChange("icon", old, icon);
+        if (icon != old) {
+            if (icon == null || old == null || icon.getIconWidth() != old.getIconWidth()
+                    || icon.getIconHeight() != old.getIconHeight()) {
+                revalidate();
+            }
+            repaint();
+        }
     }
     @Override
     public void setFont(java.awt.Font f) { super.setFont(f); cachedPref = null; invalidate(); }
     private Icon disabledIcon;
-    private java.awt.Component labelFor;
+    protected java.awt.Component labelFor;
     private boolean disabledIconSet;
     private int displayedMnemonic,displayedMnemonicIndex=-1;
 
@@ -155,15 +748,60 @@ public class JLabel extends JComponent implements SwingConstants, javax.accessib
         }
     }
     public int getHorizontalAlignment() { return horizontalAlignment; }
-    public void setHorizontalAlignment(int a) { this.horizontalAlignment = a; }
+    public void setHorizontalAlignment(int value) {
+        int old = horizontalAlignment;
+        horizontalAlignment = checkHorizontalKey(value, "horizontalAlignment");
+        cachedPref = null;
+        firePropertyChange("horizontalAlignment", old, value);
+        if (value != old) {
+            revalidate();
+            repaint();
+        }
+    }
     public int getVerticalAlignment() { return verticalAlignment; }
-    public void setVerticalAlignment(int a) { this.verticalAlignment = a; }
+    public void setVerticalAlignment(int value) {
+        int old = verticalAlignment;
+        verticalAlignment = checkVerticalKey(value, "verticalAlignment");
+        cachedPref = null;
+        firePropertyChange("verticalAlignment", old, value);
+        if (value != old) {
+            revalidate();
+            repaint();
+        }
+    }
     public int getHorizontalTextPosition() { return horizontalTextPosition; }
-    public void setHorizontalTextPosition(int p) { this.horizontalTextPosition = p; cachedPref = null; invalidate(); }
+    public void setHorizontalTextPosition(int value) {
+        int old = horizontalTextPosition;
+        horizontalTextPosition = checkHorizontalKey(value, "horizontalTextPosition");
+        cachedPref = null;
+        firePropertyChange("horizontalTextPosition", old, value);
+        if (value != old) {
+            revalidate();
+            repaint();
+        }
+    }
     public int getVerticalTextPosition() { return verticalTextPosition; }
-    public void setVerticalTextPosition(int p) { this.verticalTextPosition = p; cachedPref = null; invalidate(); }
+    public void setVerticalTextPosition(int value) {
+        int old = verticalTextPosition;
+        verticalTextPosition = checkVerticalKey(value, "verticalTextPosition");
+        cachedPref = null;
+        firePropertyChange("verticalTextPosition", old, value);
+        if (value != old) {
+            revalidate();
+            repaint();
+        }
+    }
     public int getIconTextGap() { return iconTextGap; }
-    public void setIconTextGap(int g) { this.iconTextGap = g; cachedPref = null; invalidate(); }
+    public void setIconTextGap(int value) {
+        int old = iconTextGap;
+        iconTextGap = value;
+        cachedPref = null;
+        firePropertyChange("iconTextGap", old, value);
+        if (value != old) {
+            revalidate();
+            repaint();
+        }
+    }
     /**
      * Sets the component this label labels; as in 8u the labelled
      * {@code JComponent} gets the {@code labeledBy} client property, which its
@@ -281,18 +919,6 @@ public class JLabel extends JComponent implements SwingConstants, javax.accessib
     // Swing's JLabel constructor ends with setAlignmentX(LEFT_ALIGNMENT).
     { setAlignmentX(0f); }
 
-    /** BasicHTML honours the "html.disable" client property: such labels show their
-     *  markup as plain text (quest-helper's JGenerator relies on it). */
-    private boolean isHtmlText() {
-        return HtmlTextRenderer.isHtml(text) && !Boolean.TRUE.equals(getClientProperty("html.disable"));
-    }
-
-    @Override
-    protected void onClientPropertySet(Object key, Object value) {
-        super.onClientPropertySet(key, value);
-        if ("html.disable".equals(key)) { cachedPref = null; invalidate(); }
-    }
-
     /** The delegate {@link #uiMeasures} was last computed for. */
     private transient javax.swing.plaf.ComponentUI measuredUI;
     private transient boolean uiMeasures;
@@ -323,187 +949,170 @@ public class JLabel extends JComponent implements SwingConstants, javax.accessib
 
     @Override
     public java.awt.Dimension getPreferredSize() {
-        if (isPreferredSizeSet()) return super.getPreferredSize();
-        if (delegateMeasures()) {
-            java.awt.Dimension d = ui.getPreferredSize(this);
-            if (d != null) return d;
+        // A View answers for html, and a delegate with its own measurement for itself; only the
+        // plain BasicLabelUI measurement is worth remembering between layout passes.
+        if (isPreferredSizeSet() || !remembersSize()) {
+            return super.getPreferredSize();
         }
-        return hostLabelPreferredSize();
+        java.awt.Insets in = getInsets();
+        if (cachedPref == null) {
+            java.awt.Dimension d = ui.getPreferredSize(this);
+            int w = d.width - in.left - in.right, h = d.height - in.top - in.bottom;
+            // The +2 slack on real content absorbs Android's measurement rounding, so a label at
+            // its preferred width never clips; an empty label is 0x0 as on the desktop.
+            cachedPref = w <= 0 && h <= 0 ? new java.awt.Dimension() : new java.awt.Dimension(w + 2, h + 2);
+        }
+        return new java.awt.Dimension(cachedPref.width + in.left + in.right, cachedPref.height + in.top + in.bottom);
     }
 
     /**
-     * This label's own measurement, the one BasicLabelUI.getPreferredSize answers html text
-     * with (the shadow has no BasicHTML View to measure it), and getPreferredSize answers
-     * when the delegate inherits BasicLabelUI's measurement.
+     * Verify that key is a legal value for the horizontalAlignment properties.
+     *
+     * @param key the property value to check
+     * @param message the IllegalArgumentException detail message
+     * @exception IllegalArgumentException if key isn't LEFT, CENTER, RIGHT,
+     * LEADING or TRAILING.
+     * @see #setHorizontalTextPosition
+     * @see #setHorizontalAlignment
      */
-    public final java.awt.Dimension hostLabelPreferredSize() {
-        return hostLabelSize(false);
-    }
-
-    private java.awt.Dimension hostLabelSize(boolean minimum) {
-        java.awt.Insets in = getInsets();
-        boolean html = isHtmlText();
-        java.awt.Dimension c = cachedPref;
-        if (c == null || html) {
-            java.awt.FontMetrics fm = getFontMetrics(getFont());
-            int textW = 0, textH = 0;
-            if (html) {
-                HtmlTextRenderer.Layout layout = HtmlTextRenderer.measure(text, fm, getWidth() - in.left - in.right - 2);
-                textW = minimum ? HtmlTextRenderer.minimumWidth(text, fm) : layout.width;
-                textH = layout.height;
-            } else if (text != null && !text.isEmpty()) {
-                textW = fm.stringWidth(text);
-                textH = fm.getHeight();
-            }
-            int w, h;
-            if (icon == null) {
-                w = textW; h = textH;
-            } else if (textW == 0 && textH == 0) {
-                w = icon.getIconWidth(); h = icon.getIconHeight();
-            } else {
-                // Same compound layout as paint, in an unbounded view, so text above/below
-                // the icon measures correctly too.
-                java.awt.Rectangle iconR = new java.awt.Rectangle(), textR = new java.awt.Rectangle();
-                layoutLabel(fm, textW, textH, false, new java.awt.Rectangle(0, 0, Short.MAX_VALUE, Short.MAX_VALUE), iconR, textR);
-                int x0 = Math.min(iconR.x, textR.x), y0 = Math.min(iconR.y, textR.y);
-                w = Math.max(iconR.x + iconR.width, textR.x + textR.width) - x0;
-                h = Math.max(iconR.y + iconR.height, textR.y + textR.height) - y0;
-            }
-            // Like BasicLabelUI an empty label is 0x0 (plus insets); the +2 slack on real
-            // content absorbs measurement rounding so labels at preferred width never clip.
-            c = w == 0 && h == 0 ? new java.awt.Dimension() : new java.awt.Dimension(w + 2, h + 2);
-            if (!html) cachedPref = c;
+    protected int checkHorizontalKey(int key, String message) {
+        if ((key == LEFT) ||
+            (key == CENTER) ||
+            (key == RIGHT) ||
+            (key == LEADING) ||
+            (key == TRAILING)) {
+            return key;
         }
-        return new java.awt.Dimension(c.width + in.left + in.right, c.height + in.top + in.bottom);
+        else {
+            throw new IllegalArgumentException(message);
+        }
     }
 
-    // HTML can wrap below its preferred width; plain labels remain fixed-size.
+    /**
+     * Verify that key is a legal value for the
+     * verticalAlignment or verticalTextPosition properties.
+     *
+     * @param key the property value to check
+     * @param message the IllegalArgumentException detail message
+     * @exception IllegalArgumentException if key isn't TOP, CENTER, or BOTTOM.
+     * @see #setVerticalAlignment
+     * @see #setVerticalTextPosition
+     */
+    protected int checkVerticalKey(int key, String message) {
+        if ((key == TOP) || (key == CENTER) || (key == BOTTOM)) {
+            return key;
+        }
+        else {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    /**
+     * This is overridden to return false if the current Icon's Image is
+     * not equal to the passed in Image <code>img</code>.
+     *
+     * @see     java.awt.image.ImageObserver
+     * @see     java.awt.Component#imageUpdate(java.awt.Image, int, int, int, int, int)
+     */
+    public boolean imageUpdate(Image img, int infoflags,
+                               int x, int y, int w, int h) {
+        // Don't use getDisabledIcon, will trigger creation of icon if icon
+        // not set.
+        if (!isShowing() ||
+            !SwingUtilities.doesIconReferenceImage(getIcon(), img) &&
+            !SwingUtilities.doesIconReferenceImage(disabledIcon, img)) {
+
+            return false;
+        }
+        return super.imageUpdate(img, infoflags, x, y, w, h);
+    }
+
+    /**
+     * Returns a string representation of this JLabel. This method
+     * is intended to be used only for debugging purposes, and the
+     * content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
+     *
+     * @return  a string representation of this JLabel.
+     */
+    protected String paramString() {
+        String textString = (text != null ?
+                             text : "");
+        String iconString = ((icon != null)
+                                    && (icon != this)  ?
+                                    icon.toString() : "");
+        String disabledIconString = ((disabledIcon != null)
+                                     && (disabledIcon != this) ?
+                                     disabledIcon.toString() : "");
+        String labelForString = (labelFor  != null ?
+                                 labelFor.toString() : "");
+        String verticalAlignmentString;
+        if (verticalAlignment == TOP) {
+            verticalAlignmentString = "TOP";
+        } else if (verticalAlignment == CENTER) {
+            verticalAlignmentString = "CENTER";
+        } else if (verticalAlignment == BOTTOM) {
+            verticalAlignmentString = "BOTTOM";
+        } else verticalAlignmentString = "";
+        String horizontalAlignmentString;
+        if (horizontalAlignment == LEFT) {
+            horizontalAlignmentString = "LEFT";
+        } else if (horizontalAlignment == CENTER) {
+            horizontalAlignmentString = "CENTER";
+        } else if (horizontalAlignment == RIGHT) {
+            horizontalAlignmentString = "RIGHT";
+        } else if (horizontalAlignment == LEADING) {
+            horizontalAlignmentString = "LEADING";
+        } else if (horizontalAlignment == TRAILING) {
+            horizontalAlignmentString = "TRAILING";
+        } else horizontalAlignmentString = "";
+        String verticalTextPositionString;
+        if (verticalTextPosition == TOP) {
+            verticalTextPositionString = "TOP";
+        } else if (verticalTextPosition == CENTER) {
+            verticalTextPositionString = "CENTER";
+        } else if (verticalTextPosition == BOTTOM) {
+            verticalTextPositionString = "BOTTOM";
+        } else verticalTextPositionString = "";
+        String horizontalTextPositionString;
+        if (horizontalTextPosition == LEFT) {
+            horizontalTextPositionString = "LEFT";
+        } else if (horizontalTextPosition == CENTER) {
+            horizontalTextPositionString = "CENTER";
+        } else if (horizontalTextPosition == RIGHT) {
+            horizontalTextPositionString = "RIGHT";
+        } else if (horizontalTextPosition == LEADING) {
+            horizontalTextPositionString = "LEADING";
+        } else if (horizontalTextPosition == TRAILING) {
+            horizontalTextPositionString = "TRAILING";
+        } else horizontalTextPositionString = "";
+
+        return super.paramString() +
+        ",icon=" + iconString +
+        ",disabledIcon=" + disabledIconString +
+        ",horizontalAlignment=" + horizontalAlignmentString +
+        ",horizontalTextPosition=" + horizontalTextPositionString +
+        ",iconTextGap=" + iconTextGap +
+        ",labelFor=" + labelForString +
+        ",text=" + textString +
+        ",verticalAlignment=" + verticalAlignmentString +
+        ",verticalTextPosition=" + verticalTextPositionString;
+    }
+
+    private boolean remembersSize() {
+        return ui != null && !delegateMeasures()
+                && getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey) == null;
+    }
+
+    // BasicLabelUI answers a plain label's preferred size for both, here with its rounding slack.
     @Override
     public java.awt.Dimension getMinimumSize() {
-        if (isMinimumSizeSet()) return super.getMinimumSize();
-        return isHtmlText() ? hostLabelSize(true) : getPreferredSize();
+        return isMinimumSizeSet() || !remembersSize() ? super.getMinimumSize() : getPreferredSize();
     }
 
     @Override
     public java.awt.Dimension getMaximumSize() {
-        return isMaximumSizeSet() ? super.getMaximumSize() : getPreferredSize();
-    }
-
-    /**
-     * SwingUtilities.layoutCompoundLabel for a left-to-right label: positions icon and text
-     * inside viewR by alignment / text position / gap, and (when `clip`) truncates plain
-     * text that doesn't fit, returning the possibly shortened "..." string. textW/textH
-     * describe the unclipped text block.
-     */
-    private String layoutLabel(java.awt.FontMetrics fm, int textW, int textH, boolean clip,
-                               java.awt.Rectangle viewR, java.awt.Rectangle iconR, java.awt.Rectangle textR) {
-        int hAlign = horizontalAlignment == LEADING ? LEFT : horizontalAlignment == TRAILING ? RIGHT : horizontalAlignment;
-        int hTextPos = horizontalTextPosition == LEADING ? LEFT : horizontalTextPosition == TRAILING ? RIGHT : horizontalTextPosition;
-        int vAlign = verticalAlignment, vTextPos = verticalTextPosition;
-        iconR.x = iconR.y = 0;
-        iconR.width = icon == null ? 0 : icon.getIconWidth();
-        iconR.height = icon == null ? 0 : icon.getIconHeight();
-        String shown = text == null ? "" : text;
-        int gap;
-        if (shown.isEmpty()) {
-            textR.width = textR.height = 0;
-            gap = 0;
-        } else {
-            gap = icon == null ? 0 : iconTextGap;
-            int availTextWidth = hTextPos == CENTER ? viewR.width : viewR.width - (iconR.width + gap);
-            textR.width = textW;
-            textR.height = textH;
-            if (clip && textW > availTextWidth) {
-                shown = clipString(fm, shown, availTextWidth);
-                textR.width = fm.stringWidth(shown);
-            }
-        }
-        if (vTextPos == TOP) textR.y = hTextPos != CENTER ? 0 : -(textR.height + gap);
-        else if (vTextPos == CENTER) textR.y = (iconR.height / 2) - (textR.height / 2);
-        else textR.y = hTextPos != CENTER ? iconR.height - textR.height : iconR.height + gap;
-
-        if (hTextPos == LEFT) textR.x = -(textR.width + gap);
-        else if (hTextPos == CENTER) textR.x = (iconR.width / 2) - (textR.width / 2);
-        else textR.x = iconR.width + gap;
-
-        int labelX = Math.min(iconR.x, textR.x);
-        int labelW = Math.max(iconR.x + iconR.width, textR.x + textR.width) - labelX;
-        int labelY = Math.min(iconR.y, textR.y);
-        int labelH = Math.max(iconR.y + iconR.height, textR.y + textR.height) - labelY;
-
-        int dy;
-        if (vAlign == TOP) dy = viewR.y - labelY;
-        else if (vAlign == CENTER) dy = (viewR.y + viewR.height / 2) - (labelY + labelH / 2);
-        else dy = (viewR.y + viewR.height) - (labelY + labelH);
-        int dx;
-        if (hAlign == LEFT) dx = viewR.x - labelX;
-        else if (hAlign == RIGHT) dx = (viewR.x + viewR.width) - (labelX + labelW);
-        else dx = (viewR.x + viewR.width / 2) - (labelX + labelW / 2);
-
-        textR.x += dx; textR.y += dy;
-        iconR.x += dx; iconR.y += dy;
-        return shown;
-    }
-
-    /** SwingUtilities2.clipString: the longest prefix that fits with "..." appended. */
-    private static String clipString(java.awt.FontMetrics fm, String s, int availTextWidth) {
-        String clip = "...";
-        availTextWidth -= fm.stringWidth(clip);
-        if (availTextWidth <= 0) return clip;
-        int width = 0, n = 0;
-        for (int len = s.length(); n < len; n++) {
-            int cp = s.codePointAt(n);
-            int cw = fm.stringWidth(new String(Character.toChars(cp)));
-            if (width + cw > availTextWidth) break;
-            width += cw;
-            if (Character.charCount(cp) == 2) n++;
-        }
-        // Per-char widths ignore kerning; settle on the real measured prefix.
-        while (n > 0 && fm.stringWidth(s.substring(0, n)) > availTextWidth) n--;
-        return s.substring(0, n) + clip;
-    }
-
-    /**
-     * Whether the text is html that {@link #hostPaintHtml} draws: BasicLabelUI hands such
-     * labels here, where the JDK would paint the BasicHTML View the shadow does not have.
-     */
-    public final boolean hostIsHtml() {
-        return isHtmlText();
-    }
-
-    /**
-     * Paints the icon and the html text with this label's HtmlTextRenderer layout, the one
-     * getPreferredSize measured; the stand-in for {@code View.paint} in BasicLabelUI.paint.
-     */
-    public final void hostPaintHtml(java.awt.Graphics g) {
-        java.awt.FontMetrics fm = g.getFontMetrics(getFont());
-        java.awt.Insets in = getInsets();
-        java.awt.Rectangle viewR = new java.awt.Rectangle(in.left, in.top,
-            getWidth() - in.left - in.right, getHeight() - in.top - in.bottom);
-        boolean html = isHtmlText();
-        HtmlTextRenderer.Layout htmlLayout = html ? HtmlTextRenderer.measure(text, fm, viewR.width - 2) : null;
-        boolean hasText = text != null && !text.isEmpty();
-        int textW = htmlLayout != null ? htmlLayout.width : (hasText ? fm.stringWidth(text) : 0);
-        int textH = htmlLayout != null ? htmlLayout.height : (hasText ? fm.getHeight() : 0);
-        java.awt.Rectangle iconR = new java.awt.Rectangle(), textR = new java.awt.Rectangle();
-        // HTML wraps/clips inside its own layout; only plain text gets the "..." treatment.
-        String shown = layoutLabel(fm, textW, textH, htmlLayout == null, viewR, iconR, textR);
-        if (icon != null) {
-            try { icon.paintIcon(this, g, iconR.x, iconR.y); } catch (Throwable ignored) {}
-        }
-        if (hasText) {
-            java.awt.Color saved = g.getColor();
-            g.setFont(getFont());
-            if (htmlLayout != null) {
-                // HTML: each run paints with its own color (or label foreground when
-                // no span override). y is the top of the text block; HtmlTextRenderer
-                // applies the per-line baseline shift internally.
-                HtmlTextRenderer.paint(g, htmlLayout, fm, textR.x, textR.y, getForeground());
-            } else {
-                g.setColor(getForeground());
-                g.drawString(shown, textR.x, textR.y + fm.getAscent());
-            }
-            if (saved != null) g.setColor(saved);
-        }
+        return isMaximumSizeSet() || !remembersSize() ? super.getMaximumSize() : getPreferredSize();
     }
 }

@@ -24,6 +24,9 @@ public class TestInputMethodContracts {
 
     static void compose(JTextComponent c, String text, int committed, int caret) {
         AttributedString value = text.isEmpty() ? null : new AttributedString(text);
+        // As an input method does: the composed part carries the highlight the toolkit maps to a style.
+        if (text.length() > committed) value.addAttribute(java.awt.font.TextAttribute.INPUT_METHOD_HIGHLIGHT,
+            java.awt.im.InputMethodHighlight.UNSELECTED_RAW_TEXT_HIGHLIGHT, committed, text.length());
         TextHitInfo hit = text.length() > committed ? TextHitInfo.leading(caret) : null;
         c.dispatchEvent(new InputMethodEvent(c, InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
             value == null ? null : value.getIterator(), committed, hit, null));

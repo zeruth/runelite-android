@@ -22,55 +22,49 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package javax.swing.plaf.basic;
 
+import sun.swing.DefaultLookup;
+import sun.swing.UIAction;
+import javax.swing.*;
+import javax.swing.event.*;
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Graphics;
-import java.awt.event.ActionEvent;
-import java.awt.event.ContainerEvent;
-import java.awt.event.ContainerListener;
-import javax.swing.AbstractAction;
-import javax.swing.ActionMap;
-import javax.swing.InputMap;
-import javax.swing.JComponent;
-import javax.swing.JMenu;
-import javax.swing.JMenuBar;
-import javax.swing.LookAndFeel;
-import javax.swing.MenuElement;
-import javax.swing.MenuSelectionManager;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
-import javax.swing.event.ChangeEvent;
-import javax.swing.event.ChangeListener;
-import javax.swing.plaf.ActionMapUIResource;
-import javax.swing.plaf.ComponentUI;
-import javax.swing.plaf.MenuBarUI;
+import java.awt.Insets;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.event.*;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
+
+import javax.swing.border.*;
+import javax.swing.plaf.*;
+
 
 /**
  * A default L&amp;F implementation of MenuBarUI.  This implementation
  * is a "combined" view/controller.
  *
- * <p>Android port: the bar keeps its host layout and look ({@link #paint} hands back to the
- * component's default painting); 8u installs a {@code DefaultMenuLayout} here.
- *
  * @author Georges Saab
  * @author David Karlton
  * @author Arnaud Weber
  */
-public class BasicMenuBarUI extends MenuBarUI {
-    protected JMenuBar menuBar = null;
-    protected ContainerListener containerListener;
-    protected ChangeListener changeListener;
+public class BasicMenuBarUI extends MenuBarUI  {
+    protected JMenuBar              menuBar = null;
+    protected ContainerListener     containerListener;
+    protected ChangeListener        changeListener;
     private Handler handler;
-
-    /** The Basic L&amp;F window bindings, used when the look and feel defines none. */
-    private static final Object[] DEFAULT_WINDOW_BINDINGS = {
-        "F10", "takeFocus",
-    };
 
     public static ComponentUI createUI(JComponent x) {
         return new BasicMenuBarUI();
+    }
+
+    static void loadActionMap(LazyActionMap map) {
+        map.put(new Actions(Actions.TAKE_FOCUS));
     }
 
     public void installUI(JComponent c) {
@@ -79,15 +73,21 @@ public class BasicMenuBarUI extends MenuBarUI {
         installDefaults();
         installListeners();
         installKeyboardActions();
+
     }
 
     protected void installDefaults() {
+        if (menuBar.getLayout() == null ||
+            menuBar.getLayout() instanceof UIResource) {
+            menuBar.setLayout(new DefaultMenuLayout(menuBar,BoxLayout.LINE_AXIS));
+        }
+
         LookAndFeel.installProperty(menuBar, "opaque", Boolean.TRUE);
-        LookAndFeel.installBorder(menuBar, "MenuBar.border");
+        LookAndFeel.installBorder(menuBar,"MenuBar.border");
         LookAndFeel.installColorsAndFont(menuBar,
-                                         "MenuBar.background",
-                                         "MenuBar.foreground",
-                                         "MenuBar.font");
+                                              "MenuBar.background",
+                                              "MenuBar.foreground",
+                                              "MenuBar.font");
     }
 
     protected void installListeners() {
@@ -96,9 +96,8 @@ public class BasicMenuBarUI extends MenuBarUI {
 
         for (int i = 0; i < menuBar.getMenuCount(); i++) {
             JMenu menu = menuBar.getMenu(i);
-            if (menu != null) {
+            if (menu!=null)
                 menu.getModel().addChangeListener(changeListener);
-            }
         }
         menuBar.addContainerListener(containerListener);
     }
@@ -109,16 +108,17 @@ public class BasicMenuBarUI extends MenuBarUI {
         SwingUtilities.replaceUIInputMap(menuBar,
                            JComponent.WHEN_IN_FOCUSED_WINDOW, inputMap);
 
-        ActionMap map = new ActionMapUIResource();
-        map.put(Actions.TAKE_FOCUS, new Actions(Actions.TAKE_FOCUS));
-        SwingUtilities.replaceUIActionMap(menuBar, map);
+        LazyActionMap.installLazyActionMap(menuBar, BasicMenuBarUI.class,
+                                           "MenuBar.actionMap");
     }
 
     InputMap getInputMap(int condition) {
         if (condition == JComponent.WHEN_IN_FOCUSED_WINDOW) {
-            Object bindings = UIManager.get("MenuBar.windowBindings");
-            return LookAndFeel.makeComponentInputMap(menuBar,
-                    bindings instanceof Object[] ? (Object[]) bindings : DEFAULT_WINDOW_BINDINGS);
+            Object[] bindings = (Object[])DefaultLookup.get
+                                (menuBar, this, "MenuBar.windowBindings");
+            if (bindings != null) {
+                return LookAndFeel.makeComponentInputMap(menuBar, bindings);
+            }
         }
         return null;
     }
@@ -132,7 +132,7 @@ public class BasicMenuBarUI extends MenuBarUI {
     }
 
     protected void uninstallDefaults() {
-        if (menuBar != null) {
+        if (menuBar!=null) {
             LookAndFeel.uninstallBorder(menuBar);
         }
     }
@@ -142,9 +142,8 @@ public class BasicMenuBarUI extends MenuBarUI {
 
         for (int i = 0; i < menuBar.getMenuCount(); i++) {
             JMenu menu = menuBar.getMenu(i);
-            if (menu != null) {
+            if (menu !=null)
                 menu.getModel().removeChangeListener(changeListener);
-            }
         }
 
         containerListener = null;
@@ -173,10 +172,6 @@ public class BasicMenuBarUI extends MenuBarUI {
         return handler;
     }
 
-    /** The bar's look is host-painted; a subclass that paints overrides this. */
-    public void paint(Graphics g, JComponent c) {
-        c.hostPaintDefaultComponent(g);
-    }
 
     public Dimension getMinimumSize(JComponent c) {
         return null;
@@ -191,10 +186,10 @@ public class BasicMenuBarUI extends MenuBarUI {
         // ChangeListener
         //
         public void stateChanged(ChangeEvent e) {
-            int i, c;
-            for (i = 0, c = menuBar.getMenuCount(); i < c; i++) {
+            int i,c;
+            for(i=0,c = menuBar.getMenuCount() ; i < c ; i++) {
                 JMenu menu = menuBar.getMenu(i);
-                if (menu != null && menu.isSelected()) {
+                if(menu !=null && menu.isSelected()) {
                     menuBar.getSelectionModel().setSelectedIndex(i);
                     break;
                 }
@@ -206,20 +201,18 @@ public class BasicMenuBarUI extends MenuBarUI {
         //
         public void componentAdded(ContainerEvent e) {
             Component c = e.getChild();
-            if (c instanceof JMenu) {
-                ((JMenu) c).getModel().addChangeListener(changeListener);
-            }
+            if (c instanceof JMenu)
+                ((JMenu)c).getModel().addChangeListener(changeListener);
         }
         public void componentRemoved(ContainerEvent e) {
             Component c = e.getChild();
-            if (c instanceof JMenu) {
-                ((JMenu) c).getModel().removeChangeListener(changeListener);
-            }
+            if (c instanceof JMenu)
+                ((JMenu)c).getModel().removeChangeListener(changeListener);
         }
     }
 
 
-    private static class Actions extends AbstractAction {
+    private static class Actions extends UIAction {
         private static final String TAKE_FOCUS = "takeFocus";
 
         Actions(String key) {
@@ -228,16 +221,17 @@ public class BasicMenuBarUI extends MenuBarUI {
 
         public void actionPerformed(ActionEvent e) {
             // TAKE_FOCUS
-            JMenuBar menuBar = (JMenuBar) e.getSource();
+            JMenuBar menuBar = (JMenuBar)e.getSource();
             MenuSelectionManager defaultManager = MenuSelectionManager.defaultManager();
-            MenuElement[] me;
+            MenuElement me[];
+            MenuElement subElements[];
             JMenu menu = menuBar.getMenu(0);
-            if (menu != null) {
-                me = new MenuElement[3];
-                me[0] = (MenuElement) menuBar;
-                me[1] = (MenuElement) menu;
-                me[2] = (MenuElement) menu.getPopupMenu();
-                defaultManager.setSelectedPath(me);
+            if (menu!=null) {
+                    me = new MenuElement[3];
+                    me[0] = (MenuElement) menuBar;
+                    me[1] = (MenuElement) menu;
+                    me[2] = (MenuElement) menu.getPopupMenu();
+                    defaultManager.setSelectedPath(me);
             }
         }
     }

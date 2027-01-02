@@ -123,7 +123,8 @@ public class TestListAndScrollContracts {
         list.setSelectedIndex(ITEMS);
         eq(2, list.getSelectedIndex(), "an index past the model is ignored");
         list.setSelectedValue(null, false);
-        eq(2, list.getSelectedIndex(), "setSelectedValue(null) keeps the selection");
+        eq(-1, list.getSelectedIndex(), "setSelectedValue(null) clears the selection"); // since JDK 9
+        list.setSelectedIndex(2);
         list.setSelectedValue("absent", false);
         eq(2, list.getSelectedIndex(), "setSelectedValue(absent) keeps the selection");
         list.setSelectedValue("item 4", false);
@@ -199,6 +200,9 @@ public class TestListAndScrollContracts {
         combo.setSelectedItem("banana");
         eq(Arrays.asList("D:apple", "S:banana", "A:comboBoxChanged"), events, "item events precede the action");
 
+        // The look and feel installs a type-ahead manager; JComboBox's own one cycles through the matches.
+        class Cycling extends JComboBox<String> { KeySelectionManager own() { return createDefaultKeySelectionManager(); } }
+        combo.setKeySelectionManager(new Cycling().own());
         combo.setSelectedIndex(0);
         check(combo.selectWithKeyChar('b'), "key b");
         eq("banana", combo.getSelectedItem(), "first b");

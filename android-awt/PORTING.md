@@ -182,10 +182,16 @@ The Java-side fallbacks in `BufferedImageGraphics2D` stay; they are what the hos
   member the shadow lacks; `--list` names each compile-only class with the member and caller that
   demoted it, which is also the cheapest parity hint for the next card. Header options when a test
   needs them: `runs=patched` when it reaches shadow-only classes, `patched-args=shadow` to guard a
-  check that asserts a documented divergence from the JDK, `fixture=keystore` for a throw-away TLS
-  keystore. The old drivers (`test-swing-contracts.py`, `test-swing-dialog-contracts.py`,
+  check that asserts a documented divergence from the JDK, `classpath=flatlaf` for the FlatLaf jar and
+  RuneLite's look and feel over it, `fixture=keystore` for a throw-away TLS keystore. The old drivers (`test-swing-contracts.py`, `test-swing-dialog-contracts.py`,
   `run-runtime-contracts.py`) are wrappers over the runner. Headless-only behaviour (`AudioTrack`,
   clipboard, focus) is not provable on the host and is stated as device-verified in the report.
+- A *fact contract* compares instead of asserting: `args=build/compat-tests/awt/facts/<name>.txt
+  patched-args=shadow` makes the `[jdk]` run write down what the JDK does (`ContractFacts.fact(name,
+  value)`) and the `[patched]` run fail on every fact that differs, naming both values. Use it where
+  the expected value is long or obscure: a defaults table, a caret position after each editor action,
+  the delegates and insets of a look and feel (`LookAndFeelFacts`). Record only what does not depend
+  on the host's fonts; `ContractFacts.FixedMetrics` gives both runs the same ones.
 - `cargo test` in `android-awt/rust` when the change touched the crate.
 - Anything that needs an APK on a phone is verified by the person; the report says so.
 
@@ -305,154 +311,63 @@ min-api 26 into a dex with no call-site and no method-handle items. A dynamic co
 an interface is refused by `IndyLowering` with its name: interface fields are final, so there is
 no field to cache the resolved value in.
 
-## 12. What finishing the AWT set takes
+## 12. State of the AWT set
 
-Measured on 2026-11-12 at `be06cb8f67`, the tip of `awt-staging` (the branch cards land on; `master`
-is upstream RuneLite). The set is done when three things hold together:
-`:android-awt:awtSurfaceCheck` passes with `surface-baseline.json` empty, `:android-awt:stubReport`
-lists only the deliberate stubs below, and `python tools-src/run-awt-contracts.py --verbose` ends in
-`Failures: 0, Errors: 0`. On top of that, every card in "Short of JDK 8 parity where the gates
-cannot see" below has to be accepted. Each phase's closing card runs all three gates over the
-packages it owns, and waits on those cards.
+The set is done when `:android-awt:awtSurfaceCheck` passes with `surface-baseline.json` empty,
+`:android-awt:stubReport` lists only the deliberate stubs below, and `python
+tools-src/run-awt-contracts.py --strict` ends in `Failures: 0, Errors: 0`. On 2027-01-02 all three
+hold: 0 missing members, 24 stubs, 144 runs (72 contracts in both modes) without a failure on JDK
+21.0.12. Keep `tools-src/awt-contracts-known-failures.txt` empty.
 
-### Surface (`awtSurfaceCheck`)
+Every public and protected class and member of the JDK 8 `java.awt`, `javax.swing`,
+`javax.accessibility`, `javax.imageio`, `javax.print`, `javax.sound` and `java.beans` packages is
+declared, except the eight `java.awt.font` and `java.beans` classes `android.jar` owns. That is a
+statement about the surface. What the code behind it does is covered by the contracts, and the
+divergences are listed here.
 
-`surface-baseline.json` lists 21 entries, and 20 of them are on `awt-staging` now, so the gate prints them
-under "Baseline entries now present" and the file should be trimmed. `DataFlavor.imageFlavor`,
-`Component.contains(II)`, the four `Desktop`/`Taskbar`/`TrayIcon` members, the three `Toolkit`
-members, `Frame.setState`, `DragSource.getDragThreshold`, `AffineTransform.rotate(DD)`,
-`JDialog.setDefaultLookAndFeelDecorated`, `JFileChooser.setFileHidingEnabled`, the two `JTree`
-members and `SwingUtilities.windowForComponent` are declared in their own classes. `JFrame.move`,
-`resize` and `reshape` are inherited from `Component`, which declares them. The one gap the gate
-sees is `JFrame.setDefaultLookAndFeelDecorated(boolean)` (with its getter
-`isDefaultLookAndFeelDecorated()`), which `JDialog` already has and `JFrame` still lacks (#146).
+### What differs from the JDK on purpose
 
-### Short of JDK 8 parity where the gates cannot see
-
-`awtSurfaceCheck` scans only what the injected client, runelite-api and runelite-client reference,
-and `stubReport` counts only `AwtUnsupported` calls. So a placeholder class that declares the
-referenced members, or a class nothing in those three jars names, passes both gates. These are the
-classes short of parity that way, with the open card that owns each:
-
-| Classes | State at `be06cb8f67` | Card |
+| Where | Difference | Why |
 |---|---|---|
-| `GlyphVector` over Android glyphs, `Font.createGlyphVector`/`layoutGlyphVector` | in review | #25 |
-| `TextLayout` (measuring stub), `LineBreakMeasurer`, `TextMeasurer` (absent) | short | #26 |
-| `JInternalFrame`, `JDesktopPane`, `DesktopManager`, `DefaultDesktopManager` | in review | #56 |
-| `BasicInternalFrameUI`, `BasicInternalFrameTitlePane`, `BasicDesktopPaneUI`, `BasicDesktopIconUI` | absent | #143 |
-| `GapContent`, `StringContent`, `AbstractDocument`/`DefaultStyledDocument` internals | ported (`AbstractDocument` keeps a `PlainDocument` line map for subclasses that do not declare `getDefaultRootElement`, until `PlainDocument`/`HTMLDocument` are ported; `updateBidi` re-runs over the whole document) | #144 |
-| `GlyphView`, `PlainView`, `FieldView`, `WrappedPlainView` and the rest of the view tree | absent | #66 |
-| `BasicTextUI` family; `DefaultCaret` (65 lines), `DefaultEditorKit` actions, `JTextArea` (94 lines), `JTextField` painting | absent or placeholder | #67 |
-| `JEditorPane` (121 lines), `JFormattedTextField` (88 lines), `JTextPane`, `JPasswordField`, the formatters | placeholder | #68 |
-| `javax.swing.text.html` parser, views and `BasicHTML`; `HtmlTextRenderer` to delete | absent | #69 |
-| `javax.swing.text.rtf` | absent | #70 |
-| `BasicLookAndFeel` defaults tables, `BasicBorders`, `BasicGraphicsUtils`, `BasicIconFactory` | short or absent | #73 |
-| painting in nine `J*` classes instead of their Basic delegates | divergent | #142 |
-| `javax.swing.plaf.metal` (`MetalLookAndFeel` is a 68-line placeholder) | placeholder | #74 |
-| `javax.swing.plaf.synth` | absent | #75 |
-| `javax.swing.plaf.nimbus` | absent | #145 |
-| FlatLaf painting the sidebar through its own delegates | not wired | #76 |
+| `BasicButtonUI` | its listener is not added as a mouse listener | the panel host turns a tap into `doClick()`; both would fire the action twice |
+| `BasicPopupMenuUI` | no `MouseGrabber` | the panel host shows popup menus itself (`JPopupMenu.takeShownPopupMenu`) |
+| `JComboBox`, `BasicComboPopup` | the list opens as an Android picker (`JComboBox.setPopupHandler`) | no heavyweight popup window |
+| `BasicToolBarUI` | tool bars do not float | no top-level window to tear them off into |
+| `BasicSliderUI`, `BasicSpinnerUI` | wider thumb and arrow column | touch |
+| `JComponent` | Java serialization of a whole component is not ported: the write-object counters are a constant 0, and a component's client properties and delegate are not restored | no use in the client or the hub is known (not searched for), and the JDK warns against storing them |
+| `TextLayout` | never vertical; no input-method highlights, `SWAP_COLORS` or superscripts | not offered by the glyph engine (`net.runelite.awt.impl.AwtTextLine`) |
+| headless checks | `JList.setDragEnabled` and the like do not throw | `GraphicsEnvironment.isHeadless` has no Android meaning |
 
-#73 moved `JButton` painting to `BasicButtonUI` and dropped the shadow's `FlatLaf.styleClass=iconButton`
-special case, as on desktop: `SwingUtil.removeButtonDecorations` sets only that style class, and only
-FlatLaf's `FlatButtonUI` reads it. So the sidebar's icon buttons (pin star, config gear) lose their
-chrome only when `RuneLiteLAF.setup()` in `ClientUI.init` installs FlatLaf. Until #76 wires FlatLaf's
-delegates, those buttons paint with the Basic (or Metal) background and border. The person checks this on the
-device, and the result is recorded with #76's pixel diffs.
+Colours and fonts a component was not given are its parent's, as in the JDK, and come from the look
+and feel's defaults: a component outside any tree with no look and feel default answers null for
+`getForeground()` and `getFont()`.
 
-The closing cards #147 (java.awt) and #148 (javax.swing) wait on every card in this table, so they
-cannot pass while one of these classes is still short, even though their gates would.
+### Two traps this set fell into
+
+- A class and a `.properties` file of the same bundle name: `ResourceBundle` takes the class. The
+  string bundles under `src/main/resources` are the JDK's files; do not add a `ListResourceBundle`
+  beside them.
+- `JComponent.putClientProperty` fires a property change named `key.toString()`. FlatLaf's
+  `FlatLaf.styleClass` (`SwingUtil.removeButtonDecorations`, so every icon button in the sidebar)
+  reaches its delegate only that way.
+
+### The sidebar through FlatLaf
+
+`ClientUI.init` installs `RuneLiteLAF`, and its delegates paint the sidebar.
+`SwingPanelHost.applyRuneLiteButtonChrome` styles only a button whose delegate is not FlatLaf's.
+`TestFlatLafContracts` checks the delegates, colours, insets and icon-button styles against the
+desktop. Pixels are checked by a person, with one screenshot from each side:
+`python tools-src/compare-sidebar-screenshots.py desktop.png android.png`. The script prints the
+differences that are accepted.
 
 ### Stubs (`stubReport`)
 
-There are 21 `AwtUnsupported.fail`/`noop` call sites in the compiled classes, and all of them are
-deliberate. In java.awt there are 17: `Robot` 9 (no input injection or screen capture on an unrooted
-device), `Desktop` 6 (`open`, `edit`, `print`, `mail` and the two app-event listeners),
-`TrayIcon.displayMessage` 1 and the `Paint.createContext` default 1. In java.net.http and
-java.lang.management there are 4: `HttpClient.send` with a GET/HEAD body 1, the two `ThreadMXBean`
-defaults 2, and the shared `ArtManagement.fail` helper 1. A source grep finds 22, because it also
-matches the Javadoc example in `AwtUnsupported` itself, which compiles to nothing.
-None is in a path the client or a hub plugin reaches without first checking `isSupported`, so the
-ledger is final unless a plugin proves otherwise. The `UnsupportedOperationException`s in
-`ColorModel`, `ImageWriteParam`, `ImageReader`/`ImageWriter` and `ServiceRegistry` are the JDK's
-own documented throws, not stubs.
-
-### Contract run (`run-awt-contracts.py`): 21 failures, 4 errors over 103 runs, by cause
-
-This is the local run on JDK 21.0.10 with the runner's defaults. CI's run (#140) has 28 failures and
-3 errors, 31 runs in all. Every local failing run is also on CI's list. The error counts differ by
-one: locally `TestOptionPaneContracts` [patched] is an error (the 180 s timeout), while CI fails
-OptionPane in both modes and counts that run as a failure. CI's 3 errors are the same as the other
-three local ones: DragAndDrop [patched] and SwingWorker in both modes. CI adds six `[jdk]` runs:
-TestAudioSystem (both modes), TestUIManager, TestArea, TestOptionPane and TestWindow. A `[jdk]` run
-uses only real JDK classes, so these six point at the CI machine (its JDK build, a headless display,
-no audio device) or at the contract, not at the shadow. That is a fifth cause, unconfirmed until it
-is reproduced on CI, and #140 owns it with the other four. Matched against CI
-by run:
-
-| Cause | Local runs | CI-only runs |
-|---|---|---|
-| 1. core not patched | 13 | |
-| 2. contract wrong on JDK 21 | 8 | |
-| 3. contract does not compile | 3 | |
-| 4. `Area` donuts | 1 | |
-| 5. CI environment | | 6 |
-| **Total** | 25 | 6 (31 on CI) |
-
-1. **Core classes are not patched, so a "patched" run is the JDK's core with shadow leaves on top**
-   (13 runs, all `[patched]`, one of them an error: `TestUIClassIdContracts`,
-   `TestSwingFocusContracts`, `TestOptionPaneContracts` (error, 180 s timeout), `TestWindowContracts`,
-   `TestAwtMiscContracts`, `TestAwtWidgetContracts`, `TestFontMetricsContracts`,
-   `TestInputMethodContracts`, `TestAccessibilityContracts`, `TestDesktopContracts`,
-   `TestImageProducerContracts`, `TestToolkitContracts`, `TestLayoutContracts`; the class names that
-   follow are causes, not further runs). `java.awt.Component` reaches `net.runelite.awt.impl.BufferedImageFontMetrics`
-   (`android.graphics.Paint`) from `getFontMetrics`, so it is excluded from the host compile, and
-   `Container`, `Window`, `JComponent` and `EventQueue` run as the JDK's own. On top of that,
-   `Toolkit` is compile-only (the JDK's `KeyboardFocusManager.initPeer` casts it to
-   `sun.awt.KeyboardFocusManagerPeerProvider`), `HostToolkit` is rejected by javac (it does not
-   implement `mapInputMethodHighlight`), and `TrayIcon` and `MenuComponent` are compile-only
-   (JNI-visible field layout). Symptoms: `TestUIClassIdContracts` and `TestSwingFocusContracts`
-   [patched] overflow the stack between the shadow `JInternalFrame.hide` and the JDK's
-   `Component.show`. `TestOptionPaneContracts` and `TestWindowContracts` hit an NPE in the JDK's
-   `EventQueue.removeSourceEvents`, because the patched `InvocationEvent` registers no
-   `AWTAccessor`. `TestAwtMiscContracts` (`HeadlessToolkit.loadSystemColors`) and
-   `TestAwtWidgetContracts` (`MenuComponent` is headless) fail the same way.
-   `TestFontMetricsContracts` and `TestInputMethodContracts` fail because the JDK's
-   `FontRenderContext` rejects the shadow `RenderingHints` text-AA value. In
-   `TestAccessibilityContracts` the JDK's `JComponent.setUIProperty` rejects `echoChar`.
-   `TestDesktopContracts` cannot load `TrayIcon$MessageBridge`, `TestImageProducerContracts` cannot
-   load `ProducerImage`, `TestToolkitContracts` cannot load `HostToolkit`, and in
-   `TestLayoutContracts` the JDK's `Toolkit` has no `defaultToolkit` field. The fix follows the
-   `FontBackend` pattern: `Component.getFontMetrics` reaches the Android metrics through a
-   by-name-loaded backend. `HostToolkit` gains `mapInputMethodHighlight`. `Toolkit`, `TrayIcon` and
-   `MenuComponent` get the members the drop-in check names in
-   `build/compat-tests/awt/compiled-classes.txt`. (The runner strips comments and string literals
-   before it matches `android.`, through `STRIP` in `Source.__init__`, so the Javadoc mention of
-   `android.graphics.Paint` in `Component.java` is not the cause. The call into
-   `BufferedImageFontMetrics` is.)
-2. **The contract asserts something the JDK itself does not do** (8 runs: 2 + 2 below on both
-   runs, 3 on `[jdk]` only, and `TestSwingDialogContracts` on `[patched]`, which pairs with the
-   Chooser one). `TestFontContracts` ×2: the `Font(Map)` constructor keeps POSTURE and SIZE
-   null, and `getAttributes` is mutable on JDK 21. `TestListAndScrollContracts` ×2:
-   `setSelectedValue(null)` clears the selection. `TestChooserContracts` [jdk] and
-   `TestSwingDialogContracts` [patched] fail on "active filter" / "preserve active filter".
-   `TestDataTransferContracts` [jdk]: `text/plain; charset` throws
-   `StringIndexOutOfBoundsException`, not `IllegalArgumentException`. `TestSwingFocusContracts`
-   [jdk]: the JDK's `LayoutComparator` throws `ClassCastException`. The test is wrong in each case.
-   It must assert what JDK 21 does, or mark the divergence `patched-args=shadow` (section 8).
-3. **The contract no longer compiles against the shadow** (3 runs, all errors: `TestDragAndDropContracts`
-   [patched], `TestSwingWorkerContracts` [jdk] and [patched]). `TestDragAndDropContracts` calls
-   `JList.setHostShowing`, which is gone; `TestSwingWorkerContracts` subclasses its own `final`
-   `Recording`, so neither of its runs compiles.
-4. **A real geometry bug** (1 run). `TestAreaContracts` [patched]: `Area` union, subtract,
-   intersect and xor of two donuts give a different outline than the JDK's, with stray segments at
-   the seam. `Area` is the OpenJDK port over `sun.awt.geom.AreaOp`, `Curve` and `Order0`-`Order3`,
-   so the divergence is in those classes, not the `net.runelite.awt.impl` geometry.
-
-Tally: 13 + 8 + 3 + 1 = 25 runs. The 4 errors are `TestOptionPaneContracts` (cause 1) and the
-three runs of cause 3; the other 21 are the failures.
-
-Causes 2 and 3 are test-only and can be fixed in parallel. Cause 1 must land before any Swing
-contract can be trusted on its patched run. Each phase's closing card on the roadmap (#147 for
-java.awt, #148 for javax.swing, #149 for imageio, sound, http and management) holds all three gates
-for the classes its phase owns.
+24, all deliberate. In java.awt there are 19: `Robot` 10 (no input injection or screen capture on an
+unrooted device), `Desktop` 6 (`open`, `edit`, `print`, `mail` and the two app-event listeners),
+`TrayIcon.displayMessage` 1, the `Paint.createContext` default 1, and `RenderingHints`, which is
+stored but leaves the choice to the rasterizer. In java.net.http, java.lang.management and
+javax.management there are 5: `HttpClient.send` with a GET/HEAD body 1, the two `ThreadMXBean`
+defaults 2, the shared `ArtManagement.unsupported` helper 1 and the scope of `MBeanServer` 1. None is
+in a path the client or a hub plugin reaches without first checking `isSupported`. The
+`UnsupportedOperationException`s in `ColorModel`, `ImageWriteParam`, `ImageReader`/`ImageWriter` and
+`ServiceRegistry` are the JDK's own documented throws, not stubs.

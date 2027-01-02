@@ -1,104 +1,180 @@
 /*
- * Copyright (c) 2026, Tyler Bochard
- * All rights reserved.
+ * Copyright (c) 1997, 2013, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
- * Part of android-awt, the Android shadow of the desktop JDK surface used by
- * runelite-android. Original work of this project, not derived from OpenJDK;
- * licensed under the BSD 2-Clause License (see the LICENSE file at the
- * repository root). Files ported from OpenJDK carry the OpenJDK header instead;
- * see android-awt/LICENSE.
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
  *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
+
 package java.awt.font;
 
-import android.graphics.Paint;
-import java.awt.Font;
-import java.awt.geom.Point2D;
 import java.text.AttributedCharacterIterator;
 import java.text.BreakIterator;
-import net.runelite.awt.impl.BufferedImageFontMetrics;
+import net.runelite.awt.impl.AwtTextMeasurer;
 
-/** Measures a paragraph using the single-font backend shared with TextLayout. */
+/**
+ * The {@code LineBreakMeasurer} class allows styled text to be
+ * broken into lines (or segments) that fit within a particular visual
+ * advance.  This is useful for clients who wish to display a paragraph of
+ * text that fits within a specific width, called the <b>wrapping
+ * width</b>.
+ *
+ * <p>{@code LineBreakMeasurer} is constructed with an iterator over
+ * styled text.  The iterator's range should be a single paragraph in the
+ * text. The measurer keeps a current position; {@link #nextLayout}
+ * returns the layout from the position to the last break (from
+ * {@link java.text.BreakIterator#getLineInstance()} unless another is
+ * given) whose advance fits the wrapping width, and moves the position
+ * there. A word too long for the width is broken at the width unless
+ * {@code requireNextWord} is set.
+ *
+ * @see TextLayout
+ */
 public final class LineBreakMeasurer {
-    private final String text;
-    private final int start;
-    private final int end;
-    private final Font font;
-    private final FontRenderContext context;
-    private final Paint paint;
-    private final BreakIterator breaks;
-    private int position;
 
-    public LineBreakMeasurer(AttributedCharacterIterator text, FontRenderContext context) {
-        this(text, BreakIterator.getLineInstance(), context);
+    private BreakIterator breakIter;
+    private int start;
+    private int pos;
+    private int limit;
+    private TextMeasurer measurer;
+
+    /**
+     * Constructs a {@code LineBreakMeasurer} for the specified text.
+     *
+     * @throws IllegalArgumentException if the text has less than one character
+     */
+    public LineBreakMeasurer(AttributedCharacterIterator text, FontRenderContext frc) {
+        this(text, BreakIterator.getLineInstance(), frc);
     }
 
-    public LineBreakMeasurer(AttributedCharacterIterator text, BreakIterator breaks, FontRenderContext context) {
-        start = text.getBeginIndex();
-        end = text.getEndIndex();
-        if (start == end) throw new IllegalArgumentException("Paragraph is empty");
-        text = (AttributedCharacterIterator) text.clone();
-        text.first();
-        font = Font.getFont(text.getAttributes());
-        this.context = context;
-        paint = BufferedImageFontMetrics.paintFor(font);
-        paint.setAntiAlias(context.isAntiAliased());
-        paint.setSubpixelText(context.usesFractionalMetrics());
-        StringBuilder content = new StringBuilder(end - start);
-        for (int index = start; index < end; index++) content.append(text.setIndex(index));
-        this.text = content.toString();
-        this.breaks = (BreakIterator) breaks.clone();
-        this.breaks.setText(this.text);
-        position = start;
+    /**
+     * Constructs a {@code LineBreakMeasurer} for the specified text, breaking
+     * where {@code breakIter} allows.
+     *
+     * @throws IllegalArgumentException if the text has less than one character
+     */
+    public LineBreakMeasurer(AttributedCharacterIterator text, BreakIterator breakIter, FontRenderContext frc) {
+        if (text.getEndIndex() - text.getBeginIndex() < 1) {
+            throw new IllegalArgumentException("Text must contain at least one character.");
+        }
+        this.breakIter = breakIter;
+        this.measurer = new TextMeasurer(text, frc);
+        this.limit = text.getEndIndex();
+        this.pos = this.start = text.getBeginIndex();
+        this.breakIter.setText(paragraph().charIterator());
     }
 
-    public int getPosition() { return position; }
-
-    public void setPosition(int position) {
-        if (position < start || position > end) throw new IllegalArgumentException("Position outside paragraph");
-        this.position = position;
+    private AwtTextMeasurer paragraph() {
+        return measurer.measurer();
     }
 
+    /**
+     * Returns the position at the end of the next layout.  Does NOT
+     * update the current position of this {@code LineBreakMeasurer}.
+     */
     public int nextOffset(float wrappingWidth) {
-        if (position == end) return end;
-        int from = position - start;
-        float scale = (float) font.getTransform().deltaTransform(new Point2D.Float(1, 0), null).getX();
-        int length = paint.breakText(text, from, text.length(), true,
-                scale > 0 ? wrappingWidth / scale : wrappingWidth, null);
-        int fit = from + length;
-        if (fit == text.length()) return end;
-        if (fit > from && Character.isLowSurrogate(text.charAt(fit))) fit--;
-        if (fit > from && breaks.isBoundary(fit)) return start + fit;
-        int boundary = breaks.preceding(fit);
-        if (boundary > from) return start + boundary;
-        if (fit > from) return start + fit;
-        return position + Character.charCount(text.codePointAt(from));
+        return nextOffset(wrappingWidth, limit, false);
     }
 
+    /**
+     * Returns the position at the end of the next layout, ending no
+     * later than {@code offsetLimit}.  Does NOT update the current position.
+     *
+     * @param requireNextWord if {@code true}, the current position is
+     *        returned when the entire next word does not fit
+     * @throws IllegalArgumentException if {@code offsetLimit} is not after the current position
+     */
+    public int nextOffset(float wrappingWidth, int offsetLimit, boolean requireNextWord) {
+        return paragraph().nextOffset(breakIter, pos, wrappingWidth, offsetLimit, requireNextWord);
+    }
+
+    /**
+     * Returns the next layout, and updates the current position.
+     *
+     * @return the next layout, or {@code null} at the end of the text
+     */
     public TextLayout nextLayout(float wrappingWidth) {
-        if (position == end) return null;
-        int limit = nextOffset(wrappingWidth);
-        TextLayout layout = new TextLayout(text.substring(position - start, limit - start), font, context);
-        position = limit;
-        return layout;
+        return nextLayout(wrappingWidth, limit, false);
+    }
+
+    /**
+     * Returns the next layout, ending no later than {@code offsetLimit},
+     * and updates the current position.
+     *
+     * @return the next layout, or {@code null} at the end of the text or
+     *         when {@code requireNextWord} is set and the next word does not fit
+     */
+    public TextLayout nextLayout(float wrappingWidth, int offsetLimit, boolean requireNextWord) {
+        if (pos < limit) {
+            int layoutLimit = nextOffset(wrappingWidth, offsetLimit, requireNextWord);
+            if (layoutLimit == pos) {
+                return null;
+            }
+            TextLayout result = measurer.getLayout(pos, layoutLimit);
+            pos = layoutLimit;
+            return result;
+        } else {
+            return null;
+        }
+    }
+
+    /** Returns the current position of this {@code LineBreakMeasurer}. */
+    public int getPosition() {
+        return pos;
+    }
+
+    /**
+     * Sets the current position of this {@code LineBreakMeasurer}.
+     *
+     * @throws IllegalArgumentException if {@code newPosition} is outside the text
+     */
+    public void setPosition(int newPosition) {
+        if (newPosition < start || newPosition > limit) {
+            throw new IllegalArgumentException("position is out of range");
+        }
+        pos = newPosition;
+    }
+
+    /**
+     * Updates this {@code LineBreakMeasurer} after a single character is
+     * inserted into the text, and sets the current position to the
+     * beginning of the paragraph.
+     */
+    public void insertChar(AttributedCharacterIterator newParagraph, int insertPos) {
+        measurer.insertChar(newParagraph, insertPos);
+        reset(newParagraph);
+    }
+
+    /**
+     * Updates this {@code LineBreakMeasurer} after a single character is
+     * deleted from the text, and sets the current position to the
+     * beginning of the paragraph.
+     */
+    public void deleteChar(AttributedCharacterIterator newParagraph, int deletePos) {
+        measurer.deleteChar(newParagraph, deletePos);
+        reset(newParagraph);
+    }
+
+    private void reset(AttributedCharacterIterator newParagraph) {
+        limit = newParagraph.getEndIndex();
+        pos = start = newParagraph.getBeginIndex();
+        breakIter.setText(paragraph().charIterator());
     }
 }

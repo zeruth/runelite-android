@@ -159,10 +159,8 @@ public class JViewport extends JComponent implements javax.accessibility.Accessi
     public JViewport() {
         super();
         setLayout(createLayoutManager());
-        // The JDK also makes the viewport opaque and installs its ViewportUI here. Without
-        // a delegate an opaque viewport fills nothing, and installing the look and feel's
-        // ViewportUI behind every sidebar scroll pane would repaint the panels' backgrounds;
-        // updateUI() installs it on request.
+        setOpaque(true);
+        updateUI();
         setInheritsPopupMenu(true);
     }
 
@@ -951,6 +949,87 @@ public class JViewport extends JComponent implements javax.accessibility.Accessi
          */
         public javax.accessibility.AccessibleRole getAccessibleRole() {
             return javax.accessibility.AccessibleRole.VIEWPORT;
+        }
+    }
+
+
+
+    /**
+     * Computes the parameters for a blit where the backing store image
+     * currently contains <code>oldLoc</code> in the upper left hand corner
+     * and we're scrolling to <code>newLoc</code>.
+     * The parameters are modified
+     * to return the values required for the blit.
+     *
+     * @param dx  the horizontal delta
+     * @param dy  the vertical delta
+     * @param blitFrom the <code>Point</code> we're blitting from
+     * @param blitTo the <code>Point</code> we're blitting to
+     * @param blitSize the <code>Dimension</code> of the area to blit
+     * @param blitPaint the area to blit
+     * @return  true if the parameters are modified and we're ready to blit;
+     *          false otherwise
+     */
+    protected boolean computeBlit(
+        int dx,
+        int dy,
+        Point blitFrom,
+        Point blitTo,
+        Dimension blitSize,
+        Rectangle blitPaint)
+    {
+        int dxAbs = Math.abs(dx);
+        int dyAbs = Math.abs(dy);
+        Dimension extentSize = getExtentSize();
+
+        if ((dx == 0) && (dy != 0) && (dyAbs < extentSize.height)) {
+            if (dy < 0) {
+                blitFrom.y = -dy;
+                blitTo.y = 0;
+                blitPaint.y = extentSize.height + dy;
+            }
+            else {
+                blitFrom.y = 0;
+                blitTo.y = dy;
+                blitPaint.y = 0;
+            }
+
+            blitPaint.x = blitFrom.x = blitTo.x = 0;
+
+            blitSize.width = extentSize.width;
+            blitSize.height = extentSize.height - dyAbs;
+
+            blitPaint.width = extentSize.width;
+            blitPaint.height = dyAbs;
+
+            return true;
+        }
+
+        else if ((dy == 0) && (dx != 0) && (dxAbs < extentSize.width)) {
+            if (dx < 0) {
+                blitFrom.x = -dx;
+                blitTo.x = 0;
+                blitPaint.x = extentSize.width + dx;
+            }
+            else {
+                blitFrom.x = 0;
+                blitTo.x = dx;
+                blitPaint.x = 0;
+            }
+
+            blitPaint.y = blitFrom.y = blitTo.y = 0;
+
+            blitSize.width = extentSize.width - dxAbs;
+            blitSize.height = extentSize.height;
+
+            blitPaint.width = dxAbs;
+            blitPaint.height = extentSize.height;
+
+            return true;
+        }
+
+        else {
+            return false;
         }
     }
 }

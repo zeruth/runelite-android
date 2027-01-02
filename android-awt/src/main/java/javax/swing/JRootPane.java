@@ -25,6 +25,7 @@
 
 package javax.swing;
 
+import javax.accessibility.Accessible;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
@@ -65,6 +66,29 @@ public class JRootPane extends JComponent implements javax.accessibility.Accessi
     protected class AccessibleJRootPane extends AccessibleJComponent {
         public javax.accessibility.AccessibleRole getAccessibleRole() {
             return javax.accessibility.AccessibleRole.ROOT_PANE;
+        }
+
+        /**
+         * Returns the number of accessible children of the object.
+         *
+         * @return the number of accessible children of the object.
+         */
+        public int getAccessibleChildrenCount() {
+            return super.getAccessibleChildrenCount();
+        }
+
+        /**
+         * Returns the specified Accessible child of the object.  The Accessible
+         * children of an Accessible object are zero-based, so the first child
+         * of an Accessible child is at index 0, the second child is at index 1,
+         * and so on.
+         *
+         * @param i zero-based index of child
+         * @return the Accessible child of the object
+         * @see #getAccessibleChildrenCount
+         */
+        public Accessible getAccessibleChild(int i) {
+            return super.getAccessibleChild(i);
         }
     }
 
@@ -119,19 +143,16 @@ public class JRootPane extends JComponent implements javax.accessibility.Accessi
         setContentPane(createContentPane());
         setLayout(createRootLayout());
         setDoubleBuffered(true);
-        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
-                KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "press");
-        getActionMap().put("press", new AbstractAction() {
-            private static final long serialVersionUID = 1L;
+        updateUI();
+    }
 
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                JButton button = defaultButton;
-                if (button != null && button.isEnabled()) {
-                    button.doClick();
-                }
-            }
-        });
+    /**
+     * Resets the UI property to a value from the current look and feel.
+     *
+     * @see JComponent#updateUI
+     */
+    public void updateUI() {
+        setUI((javax.swing.plaf.RootPaneUI) UIManager.getUI(this));
     }
 
     /**
@@ -534,5 +555,18 @@ public class JRootPane extends JComponent implements javax.accessibility.Accessi
         @Override
         public void invalidateLayout(Container target) {
         }
+    }
+
+    /**
+     * Returns a string representation of this <code>JRootPane</code>.
+     * This method is intended to be used only for debugging purposes,
+     * and the content and format of the returned string may vary between
+     * implementations. The returned string may be empty but may not
+     * be <code>null</code>.
+     *
+     * @return  a string representation of this <code>JRootPane</code>.
+     */
+    protected String paramString() {
+        return super.paramString();
     }
 }

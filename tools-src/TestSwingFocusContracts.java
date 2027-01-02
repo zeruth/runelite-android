@@ -75,7 +75,9 @@ public final class TestSwingFocusContracts {
         if (shadow) {
             ShadowVeto.run();
         }
-        layoutOrder();
+        // The JDK's LayoutComparator orders components by their enclosing Window, which needs a display.
+        if (shadow || !java.awt.GraphicsEnvironment.isHeadless()) layoutOrder();
+        else System.out.println("note: layoutOrder needs a display on the JDK; not run");
         System.out.println("TestSwingFocusContracts: " + (total - failures) + "/" + total + " passed");
         if (failures != 0) System.exit(1);
     }
@@ -102,9 +104,10 @@ public final class TestSwingFocusContracts {
     }
 
     private static void mountAndroidRoot(Component root) {
-        if (!"Dalvik".equals(System.getProperty("java.vm.name"))) return;
         try {
             Component.class.getMethod("setHostShowing", boolean.class).invoke(root, true);
+        } catch (NoSuchMethodException jdk) {
+            // The JDK's Component: addNotify is enough.
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("Unable to mount the Android test tree", failure);
         }
@@ -112,6 +115,8 @@ public final class TestSwingFocusContracts {
 
     static void bindingWalk() {
         JInternalFrame frame = new JInternalFrame();
+        // JDK 21's default policy sorts by the enclosing Window, which a headless run cannot have.
+        frame.setFocusTraversalPolicy(new java.awt.DefaultFocusTraversalPolicy());
         JPanel form = new JPanel(null);
         Field focused = new Field("focused");
         Field other = new Field("other");
@@ -172,6 +177,7 @@ public final class TestSwingFocusContracts {
 
     static void menuBarBinding() {
         JInternalFrame frame = new JInternalFrame();
+        frame.setFocusTraversalPolicy(new java.awt.DefaultFocusTraversalPolicy());
         Field focused = new Field("menuFocused");
         frame.getContentPane().add(focused);
         JMenuBar bar = new JMenuBar();
